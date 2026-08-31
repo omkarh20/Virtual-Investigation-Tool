@@ -693,6 +693,7 @@ export function initPipelinePage() {
         } else if (msg.type === 'done') {
             markAllDone();
             appendLog('✓ Pipeline complete.');
+            if (nextPhaseLabel) nextPhaseLabel.textContent = '';
             if (viewBtn) viewBtn.disabled = false;
             if (cancelArea) cancelArea.style.display = 'none';
             if (phaseControl) phaseControl.style.display = 'none';

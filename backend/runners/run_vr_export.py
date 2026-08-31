@@ -4,6 +4,7 @@ import json
 import numpy as np
 from typing import Callable, Awaitable
 from vr_exporter import process_vr_export
+import shutil
 from runners.align_utils import compute_pca_alignment, apply_transform
 
 async def run_vr_export(job_id: str, job_dir: str, config: dict, push_ws: Callable[[dict], Awaitable[None]]):
@@ -19,11 +20,16 @@ async def run_vr_export(job_id: str, job_dir: str, config: dict, push_ws: Callab
     ply_path = os.path.join(seg_dir, "labelled_point_cloud.ply")
     
     if not os.path.exists(ply_path):
-        # Check if there is any .ply file in job_dir (uploaded via zip/dir)
-        ply_files = [f for f in os.listdir(job_dir) if f.lower().endswith(".ply")]
+        # Check if there is any .ply file recursively in job_dir (uploaded via zip/dir)
+        ply_files = []
+        for root, dirs, files in os.walk(job_dir):
+            for f in files:
+                if f.lower().endswith(".ply"):
+                    ply_files.append(os.path.join(root, f))
+                    
         if not ply_files:
             raise FileNotFoundError("No labelled .ply file found to export.")
-        ply_path = os.path.join(job_dir, ply_files[0])
+        ply_path = ply_files[0]
         
     output_dir = os.path.join(job_dir, "vr-assets")
     
@@ -45,7 +51,6 @@ async def run_vr_export(job_id: str, job_dir: str, config: dict, push_ws: Callab
         if is_aligned:
             await push_ws({"type": "log", "step": step_id, "progress": 20, "text": "Model was manually aligned by user. Skipping auto-alignment."})
             # Just copy the ply to aligned_ply_path
-            import shutil
             shutil.copy(ply_path, aligned_ply_path)
         else:
             await push_ws({"type": "log", "step": step_id, "progress": 20, "text": "Computing auto-alignment matrix (PCA)..."})
@@ -55,6 +60,14 @@ async def run_vr_export(job_id: str, job_dir: str, config: dict, push_ws: Callab
             
         # Run the CPU-heavy export using the aligned point cloud
         manifest = await asyncio.to_thread(process_vr_export, job_id, aligned_ply_path, output_dir)
+        
+        # Copy the vr-assets to viewer/public so the frontend can serve them directly
+        BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+        viewer_public_dir = os.path.join(BASE_DIR, "viewer", "public", job_id)
+        
+        await push_ws({"type": "log", "step": step_id, "progress": 90, "text": f"Copying VR assets to frontend public folder ({job_id})..."})
+        shutil.copytree(output_dir, viewer_public_dir, dirs_exist_ok=True)
+        
     except Exception as e:
         await push_ws({
             "type": "log", 

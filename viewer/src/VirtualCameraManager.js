@@ -908,6 +908,10 @@ export class VirtualCameraManager {
                 exportCam.updateMatrixWorld();
 
                 // 1. Render once to trigger the async splat sorting worker
+                const currentXrEnabled = this.renderer.xr.enabled;
+                const currentRenderTarget = this.renderer.getRenderTarget();
+                this.renderer.xr.enabled = false;
+
                 this.renderer.setRenderTarget(renderTarget);
                 this.renderer.render(this.scene, exportCam);
 
@@ -1028,7 +1032,10 @@ export class VirtualCameraManager {
             this.statusText.innerText = `Error: ${err.message}`;
         } finally {
             // Restore state
-            this.renderer.setRenderTarget(null);
+            if (typeof currentXrEnabled !== 'undefined') this.renderer.xr.enabled = currentXrEnabled;
+            if (typeof currentRenderTarget !== 'undefined') this.renderer.setRenderTarget(currentRenderTarget);
+            else this.renderer.setRenderTarget(null);
+            
             this.scene.background = originalBg;
             this.pois.forEach(p => p.visible = true);
             this.updatePreview(); // restores preview lines based on toggle
@@ -1086,6 +1093,10 @@ export class VirtualCameraManager {
                 exportCam.position.copy(vc.position);
                 exportCam.lookAt(vc.target);
                 exportCam.updateMatrixWorld();
+
+                const currentXrEnabled = this.renderer.xr.enabled;
+                const currentRenderTarget = this.renderer.getRenderTarget();
+                this.renderer.xr.enabled = false;
 
                 this.renderer.setRenderTarget(renderTarget);
                 this.renderer.render(this.scene, exportCam);
@@ -1166,7 +1177,10 @@ export class VirtualCameraManager {
             console.error(err);
             this.statusText.innerText = `Error: ${err.message}`;
         } finally {
-            this.renderer.setRenderTarget(null);
+            if (typeof currentXrEnabled !== 'undefined') this.renderer.xr.enabled = currentXrEnabled;
+            if (typeof currentRenderTarget !== 'undefined') this.renderer.setRenderTarget(currentRenderTarget);
+            else this.renderer.setRenderTarget(null);
+
             this.scene.background = originalBg;
             this.pois.forEach(p => p.visible = true);
             this.updatePreview();
@@ -1197,9 +1211,20 @@ export class VirtualCameraManager {
         });
 
         const exportCam = new THREE.PerspectiveCamera(60, width / height, 0.1, 100);
-        exportCam.position.copy(this.camera.position);
-        exportCam.quaternion.copy(this.camera.quaternion);
+        
+        if (this.renderer.xr.isPresenting) {
+            const xrCamera = this.renderer.xr.getCamera(this.camera);
+            xrCamera.getWorldPosition(exportCam.position);
+            xrCamera.getWorldQuaternion(exportCam.quaternion);
+        } else {
+            exportCam.position.copy(this.camera.position);
+            exportCam.quaternion.copy(this.camera.quaternion);
+        }
         exportCam.updateMatrixWorld();
+
+        const currentXrEnabled = this.renderer.xr.enabled;
+        const currentRenderTarget = this.renderer.getRenderTarget();
+        this.renderer.xr.enabled = false;
 
         this.renderer.setRenderTarget(renderTarget);
         this.renderer.render(this.scene, exportCam);
@@ -1230,7 +1255,8 @@ export class VirtualCameraManager {
         const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
         
         // Restore scene
-        this.renderer.setRenderTarget(null);
+        this.renderer.xr.enabled = currentXrEnabled;
+        this.renderer.setRenderTarget(currentRenderTarget);
         this.scene.background = originalBg;
         this.pois.forEach(p => p.visible = true);
         this.updatePreview();

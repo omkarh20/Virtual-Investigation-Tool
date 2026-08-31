@@ -12,6 +12,7 @@ export class VRSessionManager {
         this.hitboxes = hitboxesMap;
         this.physicsManager = physicsManager;
         this.sceneBuilder = sceneBuilder;
+        this.grabDistance = 0; // distance along controller ray when holding an object
         
         // 0. Create a Dolly (Rig) to hold the camera and controllers for movement
         this.dolly = new THREE.Group();
@@ -20,6 +21,8 @@ export class VRSessionManager {
         
         // 1. Enable XR in Three.js
         this.renderer.xr.enabled = true;
+        // Optimize VR framerate by slightly reducing the render resolution (crucial for heavy splats in stereo)
+        this.renderer.xr.setFramebufferScaleFactor(0.75);
         
         // 2. Replace the dummy VR button with the real WebXR VRButton
         const existingBtn = document.getElementById('enter-vr-btn');
@@ -103,7 +106,6 @@ export class VRSessionManager {
             'toggle-interaction-btn',
             'toggle-physics-btn',
             'toggle-vc-btn',
-            'vc-segment-this-btn',
             'vc-export-btn',
             'vc-place-mode-btn',
             'vc-clear-btn',
@@ -275,14 +277,20 @@ export class VRSessionManager {
         // Hide the 3D menu in the normal desktop view
         this.vrMenuMesh.visible = false;
 
-        // --- THE "WAKE UP" FIX ---
-        // The Meta Quest browser has a graphics buffer bug where the very first CanvasTexture upload 
-        // to WebXR is sometimes inverted. We listen for when the user enters VR, and forcefully 
-        // trigger a few UI repaints by slightly toggling the padding. This perfectly mimics a button
-        // click and forces the browser to "wake up" and render the texture in its proper orientation.
         this.renderer.xr.addEventListener('sessionstart', () => {
-            // Keep the menu hidden by default
-            this.vrMenuMesh.visible = false;
+            // Show the menu by default when entering VR
+            this.vrMenuMesh.visible = true;
+
+            // Position it 1.2m in front of the headset's starting gaze
+            const xrCamera = this.renderer.xr.getCamera(this.camera);
+            const headsetPos = new THREE.Vector3();
+            const headsetQuat = new THREE.Quaternion();
+            xrCamera.getWorldPosition(headsetPos);
+            xrCamera.getWorldQuaternion(headsetQuat);
+            
+            const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(headsetQuat);
+            this.vrMenuMesh.position.copy(headsetPos).addScaledVector(forward, 1.2);
+            this.vrMenuMesh.lookAt(headsetPos);
             
             // We still run the wake-up interval in the background just to force HTMLMesh 
             // to process the DOM early so it's fully ready when the user summons it!
@@ -309,6 +317,7 @@ export class VRSessionManager {
     }
 
     onSelectStart(event) {
+        if (this.grabbedObject) return; // Only hold one object at a time!
         const controller = event.target;
         
         // Cast a ray from the controller exactly down the laser line
@@ -332,6 +341,9 @@ export class VRSessionManager {
             
             // Attach the object directly to the controller so it moves exactly with our hand
             controller.attach(hit);
+            
+            // Store the exact grab distance for reliable push/pull
+            this.grabDistance = intersects[0].distance;
         }
     }
 
@@ -378,11 +390,11 @@ export class VRSessionManager {
                         // Check X Button to summon menu (Button 4 in WebXR Standard for Quest X button)
                         const xButtonPressed = buttons.length > 4 && buttons[4].pressed;
                         if (xButtonPressed && !this.prevButtonX) {
-                            // Toggle menu visibility
+                            // Toggle visibility
                             this.vrMenuMesh.visible = !this.vrMenuMesh.visible;
                             
                             if (this.vrMenuMesh.visible) {
-                                // Summon menu 1.2m in front of current gaze
+                                // If turned ON, summon menu 1.2m in front of current gaze
                                 const xrCamera = this.renderer.xr.getCamera(this.camera);
                                 const headsetPos = new THREE.Vector3();
                                 const headsetQuat = new THREE.Quaternion();
@@ -407,19 +419,34 @@ export class VRSessionManager {
                         }
                         this.prevButtonX = xButtonPressed;
 
-                        // Deadzone to prevent drift
-                        if (Math.abs(xAxis) > 0.1 || Math.abs(yAxis) > 0.1) {
-                            // Extract exact world rotation of the active VR headset camera
-                            const xrCamera = this.renderer.xr.getCamera(this.camera);
-                            const headsetQuat = new THREE.Quaternion();
-                            xrCamera.getWorldQuaternion(headsetQuat);
+                        if (this.grabbedObject) {
+                            // --- PUSH/PULL MODE: Left joystick slides grabbed object closer/further ---
+                            if (Math.abs(yAxis) > 0.1) {
+                                const pullSpeed = 2.0;
+                                // yAxis negative (push forward) → distance increases → object moves away
+                                // yAxis positive (pull back)    → distance decreases → object comes closer
+                                this.grabDistance += -yAxis * pullSpeed * delta;
+                                // Clamp: keep between 0.2m and 8m in front of the controller
+                                this.grabDistance = Math.max(0.2, Math.min(this.grabDistance, 8.0));
+                            }
+                            // Force object to stay at exactly grabDistance along the controller's -Z axis
+                            this.grabbedObject.position.z = -this.grabDistance;
+                        } else {
+                            // --- NORMAL LOCOMOTION: Head-directed flying ---
+                            // Deadzone to prevent drift
+                            if (Math.abs(xAxis) > 0.1 || Math.abs(yAxis) > 0.1) {
+                                // Extract exact world rotation of the active VR headset camera
+                                const xrCamera = this.renderer.xr.getCamera(this.camera);
+                                const headsetQuat = new THREE.Quaternion();
+                                xrCamera.getWorldQuaternion(headsetQuat);
 
-                            const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(headsetQuat);
-                            const right = new THREE.Vector3(1, 0, 0).applyQuaternion(headsetQuat);
-                            
-                            // Move the dolly along these global vectors (flying)
-                            this.dolly.position.addScaledVector(forward, -yAxis * speed);
-                            this.dolly.position.addScaledVector(right, xAxis * speed);
+                                const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(headsetQuat);
+                                const right = new THREE.Vector3(1, 0, 0).applyQuaternion(headsetQuat);
+                                
+                                // Move the dolly along these global vectors (flying)
+                                this.dolly.position.addScaledVector(forward, -yAxis * speed);
+                                this.dolly.position.addScaledVector(right, xAxis * speed);
+                            }
                         }
                     } else if (source.handedness === 'right') {
                         // Deadzone to prevent drift

@@ -53,10 +53,8 @@ async def shutdown_event():
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173", "http://127.0.0.1:5173"
-    ],
-    allow_credentials=True,
+    allow_origins=["*"],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -210,6 +208,10 @@ async def run_pipeline_orchestrator(job_id: str, end_phase: int = None):
             
             if pid == 4 and config.get("vr_manual_align"):
                 should_pause = True
+                
+            # If this is the last phase, there's nothing to pause for. Just finish.
+            if pid >= len(PHASES):
+                should_pause = False
             
             if should_pause:
                 next_pid = pid + 1
@@ -347,7 +349,18 @@ async def run_pipeline(body: dict) -> JSONResponse:
         if input_file.endswith(".zip"):
             try:
                 with zipfile.ZipFile(input_file, 'r') as zip_ref:
+                    extracted_names = zip_ref.namelist()
                     zip_ref.extractall(job_dir)
+                    
+                # Flatten single root folder if the user zipped a folder instead of its contents
+                top_level_items = set(name.split('/')[0] for name in extracted_names if name)
+                if len(top_level_items) == 1:
+                    single_root = list(top_level_items)[0]
+                    single_root_path = os.path.join(job_dir, single_root)
+                    if os.path.isdir(single_root_path):
+                        for sub_item in os.listdir(single_root_path):
+                            shutil.move(os.path.join(single_root_path, sub_item), os.path.join(job_dir, sub_item))
+                        os.rmdir(single_root_path)
             except Exception as e:
                 return JSONResponse({"error": f"Failed to extract zip for phase {start_phase}: {e}"}, status_code=400)
         elif input_file.endswith(".ply"):

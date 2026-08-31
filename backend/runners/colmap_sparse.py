@@ -82,7 +82,34 @@ async def run_colmap_sparse(job_id: str, job_dir: str, config: dict, push_ws: Ca
     ]
     await run_process(cmd_mapper, push_ws, step_id, "Mapper")
 
-    await push_ws({"type": "log", "step": step_id, "progress": 100, "text": "Sparse reconstruction complete."})
+    # 4. Check reconstruction quality
+    await push_ws({"type": "log", "step": step_id, "progress": 95, "text": "Validating reconstruction quality..."})
+    cmd_analyze = [
+        "colmap", "model_analyzer",
+        "--path", os.path.join(sparse_dir_base, "0")
+    ]
+    
+    process = await asyncio.create_subprocess_exec(
+        *cmd_analyze,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    output = stdout.decode() + "\n" + stderr.decode()
+    
+    reg_images = 0
+    import re
+    match = re.search(r"Registered images:\s+(\d+)", output)
+    if match:
+        reg_images = int(match.group(1))
+        
+    await push_ws({"type": "log", "step": step_id, "progress": 100, "text": f"Sparse mapping complete. {reg_images} images registered."})
+    
+    if reg_images < 3:
+        error_msg = f"Reconstruction failed: only {reg_images} images were registered. Ensure images have sufficient overlap and texture."
+        await push_ws({"type": "log", "step": step_id, "progress": 100, "text": f"ERROR: {error_msg}"})
+        raise RuntimeError(error_msg)
+
     return {"sparse_dir": sparse_dir}
 
 async def run_colmap_pipeline(job_id: str, job_dir: str, config: dict, push_ws: Callable[[dict], Awaitable[None]]):
