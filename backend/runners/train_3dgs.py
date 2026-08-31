@@ -46,7 +46,7 @@ async def run_3dgs_training(job_id: str, job_dir: str, config: dict, push_ws: Ca
     step_id = 3  # Phase 3 (was Phase 4)
     
     # 1. Determine source_path (must be undistorted)
-    dense_dir = os.path.join(job_dir, "dense")
+    dense_dir = os.path.join(job_dir, "colmap", "dense")
     undistorted_dir = os.path.join(job_dir, "undistorted")
     colmap_sparse_dir = os.path.join(job_dir, "colmap", "sparse", "0")
     

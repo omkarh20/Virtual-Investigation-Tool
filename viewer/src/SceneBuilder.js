@@ -1146,20 +1146,13 @@ export class SceneBuilder {
 
     syncSplatsToHitboxes() {
         // Runs every frame to strictly tie the visual SplatMeshes to the physical hitboxes
+        const worldPos = new THREE.Vector3();
+        const worldQuat = new THREE.Quaternion();
+        
         for (const [id, hitbox] of this.hitboxes.entries()) {
-            const splat = this.segments.get(id);
-            const orig = this.originalPositions.get(id);
-            if (!splat || !orig) continue;
-
-            const origQuatInv = orig.hitboxQuat.clone().invert();
-            const deltaQuat = hitbox.quaternion.clone().multiply(origQuatInv);
-            
-            splat.quaternion.copy(deltaQuat).multiply(orig.splatQuat);
-
-            const pivotOffset = new THREE.Vector3().subVectors(orig.splat, orig.hitbox);
-            pivotOffset.applyQuaternion(deltaQuat);
-            
-            splat.position.copy(hitbox.position).add(pivotOffset);
+            hitbox.getWorldPosition(worldPos);
+            hitbox.getWorldQuaternion(worldQuat);
+            this.syncSplatToHitboxWorld(id, worldPos, worldQuat);
         }
     }
 
