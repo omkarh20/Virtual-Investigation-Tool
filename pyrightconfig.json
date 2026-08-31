@@ -1,4 +1,5 @@
 {
-  "venvPath": ".",
-  "venv": "venv"
+  "exclude": [
+    "**/__pyrefly_virtual__/**"
+  ]
 }

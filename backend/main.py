@@ -22,6 +22,8 @@ from runners.colmap_dense import run_colmap_dense
 from runners.train_3dgs import run_3dgs_training
 from vr_exporter import process_vr_export
 from runners.mesh_pipeline import run_unsegmented_mesh_pipeline, run_mesh_segmentation_pipeline
+from runners.run_vr_export import run_vr_export
+from runners.preprocessor import process_inputs
 
 from fastapi import FastAPI, File, UploadFile, WebSocket, WebSocketDisconnect, Form, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
@@ -97,7 +99,7 @@ def make_job_dir(job_id: str) -> str:
     os.makedirs(path, exist_ok=True)
     return path
 
-async def push(job_id: str, msg: dict) -> None:
+async def push(job_id: str, msg: dict | None) -> None:
     q = progress_queues.get(job_id)
     if q:
         await q.put(msg)
@@ -109,9 +111,6 @@ async def push(job_id: str, msg: dict) -> None:
         except Exception as e:
             pass
 
-from runners.run_segmentation import run_segmentation
-from runners.run_vr_export import run_vr_export
-from runners.preprocessor import process_inputs
 
 PHASES = [
     {"id": 1, "label": "Preparing Images",   "runner": process_inputs},
@@ -122,7 +121,7 @@ PHASES = [
     {"id": 6, "label": "VR Export",           "runner": run_vr_export},
 ]
 
-async def run_pipeline_orchestrator(job_id: str, end_phase: int = None):
+async def run_pipeline_orchestrator(job_id: str, end_phase: int | None = None):
     job = jobs[job_id]
     job["status"] = "running"
     save_job_metadata(job_id)
@@ -134,7 +133,7 @@ async def run_pipeline_orchestrator(job_id: str, end_phase: int = None):
         start_idx = 1
         
     for phase in PHASES:
-        pid = phase["id"]
+        pid = int(phase["id"])  # type: ignore
         if pid < start_idx:
             continue
             
@@ -183,7 +182,7 @@ async def run_pipeline_orchestrator(job_id: str, end_phase: int = None):
                         })
                         return
                         
-                runner_func = phase["runner"]
+                runner_func = phase["runner"]  # type: ignore
                 result = await runner_func(job_id, job_dir, config, lambda msg: push(job_id, msg))
                 
             job["completed_phases"].append(pid)
@@ -344,7 +343,7 @@ async def run_pipeline(body: dict) -> JSONResponse:
 
     # If starting at phase 3 (3DGS) or 4 (Segmentation) or 5 (VR Export), we need to extract the uploaded zip
     if start_phase in (3, 4, 5):
-        input_file = jobs[job_id]["input_path"]
+        input_file = str(jobs[job_id].get("input_path", ""))
         job_dir = os.path.join(JOBS_DIR, job_id)
         if input_file.endswith(".zip"):
             try:
@@ -930,7 +929,12 @@ async def health() -> JSONResponse:
 @app.get("/jobs")
 async def list_jobs() -> JSONResponse:
     return JSONResponse([
-        {"job_id": jid, "status": j["status"], "filename": j.get("filename", "")}
+        {
+            "job_id": jid, 
+            "status": j["status"], 
+            "filename": j.get("filename", ""),
+            "project_name": j.get("project_name", "")
+        }
         for jid, j in jobs.items()
     ])
 
