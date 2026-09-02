@@ -364,6 +364,40 @@ export class VirtualCameraManager {
                 sliderContainer.appendChild(sliderLabel);
                 sliderContainer.appendChild(rangeInput);
 
+                // --- Gizmo Mode Toggle ---
+                const gizmoContainer = document.createElement('div');
+                gizmoContainer.style.display = 'flex';
+                gizmoContainer.style.justifyContent = 'space-between';
+                gizmoContainer.style.alignItems = 'center';
+                gizmoContainer.style.fontSize = '0.75rem';
+                gizmoContainer.style.color = '#cbd5e1';
+                gizmoContainer.style.marginTop = '8px';
+
+                const gizmoLabel = document.createElement('span');
+                gizmoLabel.innerText = 'Gizmo:';
+
+                const gizmoBtn = document.createElement('button');
+                gizmoBtn.innerText = this.transformControls.getMode() === 'rotate' ? 'Rotate' : 'Translate';
+                gizmoBtn.style.backgroundColor = 'rgba(255,255,255,0.1)';
+                gizmoBtn.style.border = '1px solid #4b5563';
+                gizmoBtn.style.color = 'white';
+                gizmoBtn.style.padding = '2px 8px';
+                gizmoBtn.style.borderRadius = '3px';
+                gizmoBtn.style.cursor = 'pointer';
+
+                gizmoBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const newMode = this.transformControls.getMode() === 'translate' ? 'rotate' : 'translate';
+                    this.transformControls.setMode(newMode);
+                    gizmoBtn.innerText = newMode === 'rotate' ? 'Rotate' : 'Translate';
+                });
+
+                gizmoBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+
+                gizmoContainer.appendChild(gizmoLabel);
+                gizmoContainer.appendChild(gizmoBtn);
+                sliderContainer.appendChild(gizmoContainer);
+
                 // --- Camera Count Input ---
                 const countContainer = document.createElement('div');
                 countContainer.style.display = 'flex';
@@ -704,7 +738,7 @@ export class VirtualCameraManager {
         return positions;
     }
 
-    generateSphereBandFibonacci(centroid, radius, count, minElevationDeg = -15, maxElevationDeg = 75) {
+    generateSphereBandFibonacci(centroid, radius, count, minElevationDeg = -15, maxElevationDeg = 75, eulerRotation = null) {
         const positions = [];
         const goldenAngle = Math.PI * (1 + Math.sqrt(5));
 
@@ -717,11 +751,15 @@ export class VirtualCameraManager {
             const sinTheta = Math.sqrt(Math.max(0, 1 - cosTheta * cosTheta));
             const phi = goldenAngle * i;
 
-            const x = centroid.x + radius * sinTheta * Math.cos(phi);
-            const y = centroid.y + radius * cosTheta;
-            const z = centroid.z + radius * sinTheta * Math.sin(phi);
+            const x = radius * sinTheta * Math.cos(phi);
+            const y = radius * cosTheta;
+            const z = radius * sinTheta * Math.sin(phi);
 
-            positions.push(new THREE.Vector3(x, y, z));
+            const vec = new THREE.Vector3(x, y, z);
+            if (eulerRotation) vec.applyEuler(eulerRotation);
+            vec.add(centroid);
+
+            positions.push(vec);
         }
         return positions;
     }
@@ -742,7 +780,7 @@ export class VirtualCameraManager {
                 const count = poi.userData.cameraCount || 0;
                 
                 if (count > 0) {
-                    const positions = this.generateSphereBandFibonacci(poi.position, radius, count, 5, 75);
+                    const positions = this.generateSphereBandFibonacci(poi.position, radius, count, 5, 75, poi.rotation);
                     const objStr = poi.userData.objects || "auto";
                     
                     positions.forEach(pos => {
@@ -794,6 +832,41 @@ export class VirtualCameraManager {
 
         const colorGlobal = 0xffcc00; // Yellow for global
         const colorPoi = 0x33ccff;    // Cyan for POI
+
+        // Draw base alignment rings for each POI
+        this.pois.forEach(poi => {
+            if (poi.userData.showFrustums === false) return;
+            const radius = (poi.userData && poi.userData.standoff !== null) ? poi.userData.standoff : 2.5;
+            
+            // Create a circle geometry
+            const segments = 64;
+            const points = [];
+            for(let i=0; i<=segments; i++) {
+                const theta = (i / segments) * Math.PI * 2;
+                points.push(new THREE.Vector3(Math.cos(theta) * radius, 0, Math.sin(theta) * radius));
+            }
+            const circleGeometry = new THREE.BufferGeometry().setFromPoints(points);
+            const circleMaterial = new THREE.LineBasicMaterial({ color: 0xff0000, transparent: true, opacity: 0.8 });
+            
+            const circleLine = new THREE.Line(circleGeometry, circleMaterial);
+            circleLine.position.copy(poi.position);
+            circleLine.rotation.copy(poi.rotation); // Apply the marker's rotation
+            
+            this.scene.add(circleLine);
+            this.previewLines.push(circleLine);
+            
+            // Forward pointer (Z-axis direction)
+            const pointerGeom = new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(0, 0, radius),
+                new THREE.Vector3(0, 0, radius + 0.5)
+            ]);
+            const pointerLine = new THREE.Line(pointerGeom, circleMaterial);
+            pointerLine.position.copy(poi.position);
+            pointerLine.rotation.copy(poi.rotation);
+            
+            this.scene.add(pointerLine);
+            this.previewLines.push(pointerLine);
+        });
 
         cameras.forEach(cam => {
             if (cam.poi && cam.poi.userData.showFrustums === false) return;

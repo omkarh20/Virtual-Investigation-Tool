@@ -194,14 +194,20 @@ def main():
             if cat not in gt_to_pred_id:
                 matched_id = bg_id
                 
-                if cat in manual_mapping:
-                    pred_name = manual_mapping[cat]
-                    if pred_name in name_to_pred_id:
-                        matched_id = name_to_pred_id[pred_name]
+                # 1. Exact match
+                if cat in name_to_pred_id:
+                    matched_id = name_to_pred_id[cat]
+                # 2. Manual mapping match
+                elif cat in manual_mapping and manual_mapping[cat] in name_to_pred_id:
+                    matched_id = name_to_pred_id[manual_mapping[cat]]
+                # 3. Fallback fuzzy & pipe matching
                 else:
-                    # Fallback fuzzy matching
                     cat_clean = cat.lower().replace(" ", "")
                     for pname, pid in name_to_pred_id.items():
+                        pnames_split = [p.strip().lower().replace(" ", "") for p in pname.split('|')]
+                        if cat_clean in pnames_split:
+                            matched_id = pid
+                            break
                         if pname.lower().replace("_", "") in cat_clean or cat_clean in pname.lower().replace("_", ""):
                             matched_id = pid
                             break
@@ -231,6 +237,7 @@ def main():
         
         # Build GT Mask
         gt_mask = np.full((cam.height, cam.width), bg_id, dtype=np.int32)
+        present_pids_in_frame = set()
         for obj in frame_data.get("objects", []):
             cat = obj["category"]
             pid = gt_to_pred_id[cat]
@@ -238,6 +245,7 @@ def main():
                 continue
             poly = np.array(obj["segmentation"], dtype=np.int32)
             cv2.fillPoly(gt_mask, [poly], pid)
+            present_pids_in_frame.add(pid)
             
         # Multi-Pass Rasterization
         num_classes = len(eval_pred_ids)
@@ -304,15 +312,42 @@ def main():
                 valid_pixels = (pred_mask == i) & (max_vals.cpu().numpy() > 0.1)
                 pred_mask_actual[valid_pixels] = pid
                 
-            # Save masks for visual inspection
+            # Save masks for visual inspection with text labels
             results_dir = os.path.join(args.dataset_dir, args.scene, "results")
             os.makedirs(results_dir, exist_ok=True)
             img_basename = os.path.splitext(img_name)[0]
-            cv2.imwrite(os.path.join(results_dir, f"gt_mask_{img_basename}.png"), ((gt_mask != bg_id) * 255).astype(np.uint8))
-            cv2.imwrite(os.path.join(results_dir, f"pred_mask_{img_basename}.png"), ((pred_mask_actual != bg_id) * 255).astype(np.uint8))
+            
+            gt_img = ((gt_mask != bg_id) * 255).astype(np.uint8)
+            gt_img = cv2.cvtColor(gt_img, cv2.COLOR_GRAY2BGR)
+            
+            visual_pred_mask = np.full_like(pred_mask_actual, bg_id, dtype=np.int32)
+            for pid in present_pids_in_frame:
+                visual_pred_mask[pred_mask_actual == pid] = pid
+                
+            pred_img = ((visual_pred_mask != bg_id) * 255).astype(np.uint8)
+            pred_img = cv2.cvtColor(pred_img, cv2.COLOR_GRAY2BGR)
+            
+            # Draw text at centroids
+            for pid in present_pids_in_frame:
+                class_name = pred_label_map[str(pid)]
+                
+                # GT Text
+                ys, xs = np.where(gt_mask == pid)
+                if len(ys) > 0:
+                    cx, cy = int(np.mean(xs)), int(np.mean(ys))
+                    cv2.putText(gt_img, class_name, (cx, cy), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 2)
+                    
+                # Pred Text
+                ys_p, xs_p = np.where(visual_pred_mask == pid)
+                if len(ys_p) > 0:
+                    cx_p, cy_p = int(np.mean(xs_p)), int(np.mean(ys_p))
+                    cv2.putText(pred_img, class_name, (cx_p, cy_p), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 2)
+                    
+            cv2.imwrite(os.path.join(results_dir, f"gt_mask_{img_basename}.png"), gt_img)
+            cv2.imwrite(os.path.join(results_dir, f"pred_mask_{img_basename}.png"), pred_img)
                 
             # Calculate IoU for this frame
-            for pid in eval_pred_ids:
+            for pid in present_pids_in_frame:
                 gt_p = (gt_mask == pid)
                 pr_p = (pred_mask_actual == pid)
                 

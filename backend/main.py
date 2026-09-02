@@ -336,7 +336,7 @@ async def run_pipeline(body: dict) -> JSONResponse:
 
     # If starting at phase 3 (3DGS) or 4 (Segmentation) or 5 (VR Export), we need to extract the uploaded zip
     if start_phase in (3, 4, 5):
-        input_file = jobs[job_id]["input_path"]
+        input_file = str(jobs[job_id].get("input_path", ""))
         job_dir = os.path.join(JOBS_DIR, job_id)
         if input_file.endswith(".zip"):
             try:
@@ -674,7 +674,12 @@ async def health() -> JSONResponse:
 @app.get("/jobs")
 async def list_jobs() -> JSONResponse:
     return JSONResponse([
-        {"job_id": jid, "status": j["status"], "filename": j.get("filename", "")}
+        {
+            "job_id": jid, 
+            "status": j["status"], 
+            "filename": j.get("filename", ""),
+            "project_name": j.get("project_name", "")
+        }
         for jid, j in jobs.items()
     ])
 
