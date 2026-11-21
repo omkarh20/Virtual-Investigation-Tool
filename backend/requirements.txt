@@ -1,9 +1,10 @@
 fastapi
 uvicorn[standard]
 python-multipart
-numpy
+numpy<2
 plyfile
 trimesh
+open3d
 opencv-python
 
 # ML and Segmentation (masker3.py)

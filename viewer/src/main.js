@@ -31,7 +31,7 @@ function initRenderer() {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0f172a);
 
-    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.2, 1000);
     camera.position.set(0, 1.5, 3);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -40,7 +40,10 @@ function initRenderer() {
     appContainer.appendChild(renderer.domElement);
 
     // 2. SparkRenderer
-    const spark = new SparkRenderer({ renderer });
+    const spark = new SparkRenderer({ 
+        renderer,
+        maxPixelRadius: 256
+    });
     scene.add(spark);
 
     // 3. Lighting

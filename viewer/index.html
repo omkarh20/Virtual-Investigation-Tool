@@ -272,6 +272,13 @@
               <input type="checkbox" id="cfg-vr-manual-align"> Pause for Manual Alignment (Overrides Auto-Align)
             </label>
           </div>
+          <div class="config-field" style="margin-top: 10px;">
+            <label for="cfg-vr-mesh-mode">Collision Mesh Type</label>
+            <select id="cfg-vr-mesh-mode" style="width: 100%;">
+              <option value="poisson" selected>🟢 Poisson Surface Mesh (Real Tables, Desks & Floors)</option>
+              <option value="hull">⚪ Convex Hull (Fast / Bounding Box Only)</option>
+            </select>
+          </div>
         </div>
 
         <div class="config-actions">

@@ -422,6 +422,7 @@ export function initPipelinePage() {
             seg_vote_ratio: parseFloat(document.getElementById('cfg-seg-vote-ratio')?.value) || 0.5,
             seg_mode: document.getElementById('seg-mode-vcam')?.classList.contains('active-mode') ? 'vcam' : 'auto',
             vr_manual_align: document.getElementById('cfg-vr-manual-align')?.checked ?? false,
+            vr_mesh_mode: document.getElementById('cfg-vr-mesh-mode')?.value || 'poisson',
         };
     }
 
@@ -787,6 +788,8 @@ export function initPipelinePage() {
         
         const manualAlign = val('cfg-vr-manual-align');
         if (manualAlign !== null) cfg.vr_manual_align = manualAlign;
+        const meshMode = val('cfg-vr-mesh-mode');
+        if (meshMode !== null) cfg.vr_mesh_mode = meshMode;
         
         return cfg;
     }
