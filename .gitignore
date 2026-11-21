@@ -13,7 +13,7 @@ data
 *.pt
 *.pth
 *.safetensors
-backend/mobileclip*.ts
+*mobileclip*.ts
 
 # Python
 __pycache__/
@@ -36,6 +36,7 @@ dev
 
 # Outputs
 backend/jobs
+backend/backup
 backend/*.log
 viewer/public/*_*/
 

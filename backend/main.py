@@ -174,6 +174,17 @@ async def run_pipeline_orchestrator(job_id: str, end_phase: int = None):
                             "next_label": "Segmentation (Virtual Camera)"
                         })
                         return
+
+                # If entering Phase 5 with manual alignment enabled and not yet aligned, pause and wait for user alignment
+                if pid == 5 and config.get("vr_manual_align") and not config.get("aligned"):
+                    job["status"] = "paused"
+                    save_job_metadata(job_id)
+                    await push(job_id, {
+                        "type": "phase_paused",
+                        "next_phase": 5,
+                        "next_label": "VR Export (Align in Renderer)"
+                    })
+                    return
                         
                 runner_func = phase["runner"]
                 result = await runner_func(job_id, job_dir, config, lambda msg: push(job_id, msg))
@@ -198,7 +209,7 @@ async def run_pipeline_orchestrator(job_id: str, end_phase: int = None):
             if pid == 3 and config.get("seg_mode") == "vcam":
                 should_pause = True
             
-            if pid == 4 and config.get("vr_manual_align"):
+            if pid == 4 and config.get("vr_manual_align") and not config.get("aligned"):
                 should_pause = True
                 
             # If this is the last phase, there's nothing to pause for. Just finish.
@@ -332,6 +343,7 @@ async def run_pipeline(body: dict) -> JSONResponse:
     jobs[job_id]["config"] = config
     jobs[job_id]["run_mode"] = mode
     jobs[job_id]["current_phase"] = start_phase
+    jobs[job_id]["end_phase"] = end_phase
     save_job_metadata(job_id)
 
     # If starting at phase 3 (3DGS) or 4 (Segmentation) or 5 (VR Export), we need to extract the uploaded zip
@@ -431,15 +443,26 @@ async def submit_edits(body: dict) -> JSONResponse:
             ply_path = os.path.join(job_dir, "point_cloud.ply")
         else:
             ply_path = os.path.join(job_dir, "segmentation", "labelled_point_cloud.ply")
+            if not os.path.exists(ply_path):
+                ply_path = os.path.join(job_dir, "point_cloud.ply")
+            if not os.path.exists(ply_path):
+                for root, dirs, files in os.walk(job_dir):
+                    if "vr-assets" in root or "input" in root:
+                        continue
+                    for f in files:
+                        if f.lower().endswith(".ply") and not f.startswith("aligned_"):
+                            ply_path = os.path.join(root, f)
+                            break
+                    if os.path.exists(ply_path):
+                        break
             
         if os.path.exists(ply_path):
             # Run ply operations in thread to not block event loop
             await asyncio.to_thread(apply_edits_to_ply, ply_path, matrix, deletions, world_matrix)
             
             # Record that this job has been manually aligned so Phase 5 doesn't auto-align
-            if matrix:
-                job["config"]["aligned"] = True
-                save_job_metadata(job_id)
+            job["config"]["aligned"] = True
+            save_job_metadata(job_id)
                 
     except Exception as e:
         print(f"Error applying edits: {e}")
@@ -596,12 +619,24 @@ async def download_phase(job_id: str, phase_id: int):
             return JSONResponse({"error": "No COLMAP outputs found"}, status_code=404)
         return FileResponse(zip_path, media_type="application/zip", filename=f"colmap_phase{phase_id}.zip")
         
-    elif phase_id == 4:
-        # Return labelled PLY
+    elif phase_id in [4, 5]:
+        # Return labelled PLY (or point cloud for alignment)
         ply_path = os.path.join(job_dir, "segmentation", "labelled_point_cloud.ply")
         if not os.path.exists(ply_path):
-            return JSONResponse({"error": "No labelled .ply found"}, status_code=404)
-        return FileResponse(ply_path, media_type="application/octet-stream", filename="labelled_point_cloud.ply")
+            ply_path = os.path.join(job_dir, "point_cloud.ply")
+        if not os.path.exists(ply_path):
+            for root, dirs, files in os.walk(job_dir):
+                if "vr-assets" in root or "input" in root:
+                    continue
+                for f in files:
+                    if f.lower().endswith(".ply") and not f.startswith("aligned_"):
+                        ply_path = os.path.join(root, f)
+                        break
+                if os.path.exists(ply_path):
+                    break
+        if not os.path.exists(ply_path):
+            return JSONResponse({"error": "No .ply found for this phase"}, status_code=404)
+        return FileResponse(ply_path, media_type="application/octet-stream", filename=os.path.basename(ply_path))
         
     return JSONResponse({"error": "Download not supported for this phase"}, status_code=400)
 

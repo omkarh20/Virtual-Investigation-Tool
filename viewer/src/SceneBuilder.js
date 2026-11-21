@@ -80,9 +80,14 @@ export class SceneBuilder {
         
         try {
             this.clearScene();
-            const url = `http://${window.location.hostname}:8000/download/${jobId}/4`;
+            let url = `http://${window.location.hostname}:8000/download/${jobId}/4`;
             this.alignmentDownloadUrl = `/download/${jobId}/4`;
-            const res = await fetch(url);
+            let res = await fetch(url);
+            if (!res.ok) {
+                url = `http://${window.location.hostname}:8000/download/${jobId}/5`;
+                this.alignmentDownloadUrl = `/download/${jobId}/5`;
+                res = await fetch(url);
+            }
             if (!res.ok) throw new Error("Could not download point cloud");
             
             const blob = await res.blob();

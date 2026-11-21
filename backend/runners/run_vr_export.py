@@ -23,8 +23,10 @@ async def run_vr_export(job_id: str, job_dir: str, config: dict, push_ws: Callab
         # Check if there is any .ply file recursively in job_dir (uploaded via zip/dir)
         ply_files = []
         for root, dirs, files in os.walk(job_dir):
+            if "vr-assets" in root or "input" in root:
+                continue
             for f in files:
-                if f.lower().endswith(".ply"):
+                if f.lower().endswith(".ply") and not f.startswith("aligned_"):
                     ply_files.append(os.path.join(root, f))
                     
         if not ply_files:

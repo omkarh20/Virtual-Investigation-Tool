@@ -32,9 +32,17 @@ def process_vr_export(job_id: str, input_ply_path: str, output_dir: str):
     unique_labels = np.unique(labels)
     print(f"[VR Export] Found labels: {unique_labels}")
 
-    # Try to load label_map.json from the same directory as the PLY
+    # Try to load label_map.json from the same directory as the PLY (or parent / segmentation folder)
     label_map = {}
     label_map_path = os.path.join(os.path.dirname(input_ply_path), "label_map.json")
+    if not os.path.exists(label_map_path):
+        parent_candidate = os.path.join(os.path.dirname(input_ply_path), "..", "label_map.json")
+        seg_candidate = os.path.join(os.path.dirname(input_ply_path), "segmentation", "label_map.json")
+        if os.path.exists(parent_candidate):
+            label_map_path = parent_candidate
+        elif os.path.exists(seg_candidate):
+            label_map_path = seg_candidate
+
     if os.path.exists(label_map_path):
         try:
             with open(label_map_path, "r") as f:
