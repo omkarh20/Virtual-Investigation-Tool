@@ -1,7 +1,34 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ManifestLoader } from './ManifestLoader.js';
-import { SplatMesh } from '@sparkjsdev/spark';
+import { SplatMesh, RgbaArray, dyno } from '@sparkjsdev/spark';
+
+const EYE_OPEN_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none; display:block;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>`;
+
+const EYE_CLOSED_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none; display:block; opacity: 0.4;"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>`;
+
+// Generate distinct colors for up to 256 labels using golden ratio (identical to SuperSplat)
+const LABEL_PALETTE = Array.from({ length: 256 }, (_, i) => {
+    if (i === 0) return [128, 128, 128, 204]; // Grey background for label 0 (80% blend)
+    const h = (i * 0.618033988749895) % 1.0;
+    const s = 0.8;
+    const v = 0.95;
+    const i2 = Math.floor(h * 6);
+    const f = h * 6 - i2;
+    const p = v * (1 - s);
+    const q = v * (1 - f * s);
+    const t = v * (1 - (1 - f) * s);
+    let r = 0, g = 0, b = 0;
+    switch (i2 % 6) {
+        case 0: r = v, g = t, b = p; break;
+        case 1: r = q, g = v, b = p; break;
+        case 2: r = p, g = v, b = t; break;
+        case 3: r = p, g = q, b = v; break;
+        case 4: r = t, g = p, b = v; break;
+        case 5: r = v, g = p, b = q; break;
+    }
+    return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255), 204];
+});
 
 export class SceneBuilder {
     constructor(scene, camera, transformControls, disableControlsFn, enableControlsFn, physicsManager) {
@@ -21,6 +48,11 @@ export class SceneBuilder {
         this.tooltip = document.getElementById('tooltip');
         
         this.interactionMode = false;
+        this.labelsMode = false;
+        this.singlePlyLabels = null;
+        this.singlePlyRgbaArray = null;
+        this.hiddenLabelIds = new Set();
+        this.isManifestScene = false;
         this.gizmoMode = 'translate';
         this.rectSelectMode = false;
         this.selectedId = null;
@@ -28,6 +60,7 @@ export class SceneBuilder {
         
         this.setupRaycasting();
         this.setupInteractionToggle();
+        this.setupLabelsToggle();
         this.setupSelection();
         this.setupGizmoModeToggle();
         this.setupRectSelectionToggle();
@@ -35,6 +68,145 @@ export class SceneBuilder {
         this.setupGizmoSync();
         this.setupRectSelection();
         this.setupHullToggle();
+    }
+
+    // ── PLY Label Parsing ───────────────────────────────────────────────────
+    async parsePlyLabels(file) {
+        try {
+            const headerSlice = file.slice(0, 65536);
+            const headerText = await headerSlice.text();
+            let headerEndIdx = headerText.indexOf('end_header\n');
+            let headerEndLen = 'end_header\n'.length;
+            if (headerEndIdx === -1) {
+                headerEndIdx = headerText.indexOf('end_header\r\n');
+                headerEndLen = 'end_header\r\n'.length;
+            }
+            if (headerEndIdx === -1) return null;
+
+            const header = headerText.substring(0, headerEndIdx + headerEndLen);
+            const lines = header.split(/\r?\n/);
+
+            const TYPE_SIZES = {
+                'char': 1, 'uchar': 1, 'int8': 1, 'uint8': 1,
+                'short': 2, 'ushort': 2, 'int16': 2, 'uint16': 2,
+                'int': 4, 'uint': 4, 'int32': 4, 'uint32': 4, 'float': 4,
+                'double': 8, 'int64': 8, 'uint64': 8
+            };
+
+            let inVertex = false;
+            let numVertices = 0;
+            let vertexSize = 0;
+            let labelOffset = -1;
+            let labelType = '';
+            let fDcOffset = -1;
+            let redOffset = -1;
+            let greenOffset = -1;
+            let blueOffset = -1;
+            let redType = '';
+            let greenType = '';
+            let blueType = '';
+            let opacityOffset = -1;
+
+            for (const line of lines) {
+                const parts = line.trim().split(/\s+/);
+                if (parts[0] === 'element' && parts[1] === 'vertex') {
+                    inVertex = true;
+                    numVertices = parseInt(parts[2], 10);
+                } else if (parts[0] === 'element') {
+                    inVertex = false;
+                } else if (inVertex && parts[0] === 'property') {
+                    const type = parts[1];
+                    const name = parts[2];
+                    const size = TYPE_SIZES[type] || 4;
+                    if (name === 'label' || name === 'scalar_label' || name === 'segment_id') {
+                        labelOffset = vertexSize;
+                        labelType = type;
+                    } else if (name === 'f_dc_0') {
+                        fDcOffset = vertexSize;
+                    } else if (name === 'red' || name === 'r') {
+                        redOffset = vertexSize;
+                        redType = type;
+                    } else if (name === 'green' || name === 'g') {
+                        greenOffset = vertexSize;
+                        greenType = type;
+                    } else if (name === 'blue' || name === 'b') {
+                        blueOffset = vertexSize;
+                        blueType = type;
+                    } else if (name === 'opacity') {
+                        opacityOffset = vertexSize;
+                    }
+                    vertexSize += size;
+                }
+            }
+
+            if (labelOffset === -1 || numVertices === 0) return null;
+
+            const headerByteLength = new TextEncoder().encode(header).length;
+            const arrayBuffer = await file.arrayBuffer();
+            const dataView = new DataView(arrayBuffer, headerByteLength);
+
+            const labels = new Uint32Array(numVertices);
+            const origRgba = new Uint8Array(numVertices * 4);
+
+            const isUint8 = (labelType === 'uchar' || labelType === 'uint8' || labelType === 'char' || labelType === 'int8');
+            const isUint16 = (labelType === 'ushort' || labelType === 'uint16' || labelType === 'short' || labelType === 'int16');
+            const isFloat = (labelType === 'float');
+
+            const hasFdc = (fDcOffset !== -1);
+            const hasRgb = (redOffset !== -1 && greenOffset !== -1 && blueOffset !== -1);
+            const redIsFloat = (redType === 'float' || redType === 'float32' || redType === 'double');
+            const greenIsFloat = (greenType === 'float' || greenType === 'float32' || greenType === 'double');
+            const blueIsFloat = (blueType === 'float' || blueType === 'float32' || blueType === 'double');
+            const hasOpacity = (opacityOffset !== -1);
+            const C0 = 0.28209479177387814;
+
+            const uniqueSet = new Set();
+            for (let i = 0; i < numVertices; i++) {
+                const pos = i * vertexSize;
+
+                // 1. Label
+                let val;
+                if (isUint8) val = dataView.getUint8(pos + labelOffset);
+                else if (isUint16) val = dataView.getUint16(pos + labelOffset, true);
+                else if (isFloat) val = Math.round(dataView.getFloat32(pos + labelOffset, true));
+                else val = dataView.getUint32(pos + labelOffset, true);
+                labels[i] = val;
+                uniqueSet.add(val);
+
+                // 2. RGB
+                let r = 255, g = 255, b = 255;
+                if (hasFdc) {
+                    const f0 = dataView.getFloat32(pos + fDcOffset + 0, true);
+                    const f1 = dataView.getFloat32(pos + fDcOffset + 4, true);
+                    const f2 = dataView.getFloat32(pos + fDcOffset + 8, true);
+                    r = Math.min(255, Math.max(0, Math.round((0.5 + C0 * f0) * 255)));
+                    g = Math.min(255, Math.max(0, Math.round((0.5 + C0 * f1) * 255)));
+                    b = Math.min(255, Math.max(0, Math.round((0.5 + C0 * f2) * 255)));
+                } else if (hasRgb) {
+                    r = redIsFloat ? Math.round(dataView.getFloat32(pos + redOffset, true) * 255) : dataView.getUint8(pos + redOffset);
+                    g = greenIsFloat ? Math.round(dataView.getFloat32(pos + greenOffset, true) * 255) : dataView.getUint8(pos + greenOffset);
+                    b = blueIsFloat ? Math.round(dataView.getFloat32(pos + blueOffset, true) * 255) : dataView.getUint8(pos + blueOffset);
+                }
+
+                // 3. Opacity (Alpha)
+                let a = 255;
+                if (hasOpacity) {
+                    const rawOp = dataView.getFloat32(pos + opacityOffset, true);
+                    a = Math.min(255, Math.max(0, Math.round((1.0 / (1.0 + Math.exp(-rawOp))) * 255)));
+                }
+
+                const off = i * 4;
+                origRgba[off + 0] = r;
+                origRgba[off + 1] = g;
+                origRgba[off + 2] = b;
+                origRgba[off + 3] = a;
+            }
+            const uniqueLabels = Array.from(uniqueSet).sort((a, b) => a - b);
+            return { numVertices, labels, uniqueLabels, origRgba };
+        } catch (e) {
+            console.warn("Failed to parse PLY labels:", e);
+            return null;
+        }
     }
 
     // ── File Upload ─────────────────────────────────────────────────────────
@@ -46,6 +218,20 @@ export class SceneBuilder {
 
         if (statusEl) statusEl.innerText = `Loading ${file.name}...`;
 
+        // Check if file is a valid 3D Gaussian Splat PLY
+        const headerSlice = file.slice(0, 65536);
+        const headerText = await headerSlice.text();
+        const isGaussianSplat = headerText.includes('scale_0') || headerText.includes('f_dc_0') || headerText.includes('opacity');
+        if (!isGaussianSplat && file.name.endsWith('.ply')) {
+            const msg = `Notice: "${file.name}" is a raw point cloud (e.g. from CloudCompare), not a 3D Gaussian Splat (.ply). 3DGS renderer requires Gaussian splats with scales and opacities (such as full_scene_labeled.ply or point_cloud.ply).`;
+            console.warn(msg);
+            if (statusEl) statusEl.innerText = msg;
+            alert(msg);
+        }
+
+        // Check for embedded semantic segmentation labels
+        const parsedLabels = await this.parsePlyLabels(file);
+
         const url = URL.createObjectURL(file);
         const splat = new SplatMesh({ url: url, raycastable: true });
         splat.quaternion.set(1, 0, 0, 0);
@@ -53,14 +239,36 @@ export class SceneBuilder {
         splat.userData = {
             id: Date.now(),
             label: file.name,
-            movable: false
+            movable: false,
+            hasBakedLabels: !!parsedLabels
         };
 
         this.scene.add(splat);
         this.segments.set(splat.userData.id, splat);
 
-        if (statusEl) statusEl.innerText = `Loaded: ${file.name}`;
-        if (countEl) countEl.innerText = this.segments.size.toString();
+        if (parsedLabels) {
+            this.singlePlyLabels = parsedLabels;
+            this.hiddenLabelIds = new Set();
+            if (countEl) countEl.innerText = parsedLabels.uniqueLabels.length.toString();
+
+            // Try to resolve label names from job or session
+            let labelMap = {};
+            const activeJobId = this.alignmentJobId || sessionStorage.getItem('vit_job_id');
+            if (activeJobId) {
+                try {
+                    const res = await fetch(`http://${window.location.hostname}:8000/jobs/${activeJobId}/label_map.json`);
+                    if (res.ok) labelMap = await res.json();
+                } catch (e) {}
+            }
+
+            this.populateSceneGraphForSinglePly(parsedLabels.uniqueLabels, labelMap);
+            this.setupSinglePlyLabelShader(splat);
+        } else {
+            this.singlePlyLabels = null;
+            if (countEl) countEl.innerText = this.segments.size.toString();
+        }
+
+        if (statusEl && isGaussianSplat) statusEl.innerText = `Loaded: ${file.name}`;
         
         this.currentLocalFile = file;
         this.showEditingCard(false, null);
@@ -71,9 +279,19 @@ export class SceneBuilder {
         const vrBtn = document.getElementById('enter-vr-btn');
         if (vrBtn) vrBtn.disabled = false;
 
-        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        if (splat.initialized && typeof splat.initialized.then === 'function') {
+            splat.initialized.then(() => {
+                URL.revokeObjectURL(url);
+                if (statusEl && isGaussianSplat && splat.numSplats) {
+                    statusEl.innerText = `Loaded: ${file.name} (${splat.numSplats.toLocaleString()} splats)`;
+                }
+            }).catch(e => {
+                console.error("Error initializing splat:", e);
+                URL.revokeObjectURL(url);
+            });
+        }
     }
-    
+
     async loadPointCloudForAlignment(jobId) {
         const statusEl = document.getElementById('scene-status');
         if (statusEl) statusEl.innerText = `Loading point cloud for Job ${jobId.slice(0, 8)}...`;
@@ -424,6 +642,10 @@ export class SceneBuilder {
                     mesh.material.dispose();
                 }
             }
+            if (mesh.splatRgba) {
+                mesh.splatRgba.dispose();
+                mesh.splatRgba = null;
+            }
             if (typeof mesh.dispose === 'function') {
                 mesh.dispose();
             }
@@ -445,6 +667,18 @@ export class SceneBuilder {
         this.hitboxes.clear();
         this.originalPositions.clear();
         this.deletedRegions = [];
+        if (this.singlePlyRgbaArray) {
+            this.singlePlyRgbaArray.dispose();
+            this.singlePlyRgbaArray = null;
+        }
+        this.singlePlyLabels = null;
+        if (this.hiddenLabelIds) this.hiddenLabelIds.clear();
+        this.isManifestScene = false;
+
+        const list = document.getElementById('scene-graph-list');
+        if (list) list.innerHTML = '';
+        const sceneGraphPanel = document.getElementById('scene-graph-panel');
+        if (sceneGraphPanel) sceneGraphPanel.style.display = 'none';
         
         window.dispatchEvent(new Event('scene-cleared'));
     }
@@ -458,6 +692,7 @@ export class SceneBuilder {
 
         try {
             const manifest = await ManifestLoader.load();
+            this.isManifestScene = true;
             if (statusEl) statusEl.innerText = `Loaded Scene: ${manifest.scene_id}`;
 
             for (const segment of manifest.segments) {
@@ -498,42 +733,260 @@ export class SceneBuilder {
         list.innerHTML = '';
         manifest.segments.forEach(segment => {
             const item = document.createElement('div');
-            item.style.display = 'flex';
-            item.style.justifyContent = 'space-between';
-            item.style.alignItems = 'center';
-            item.style.padding = '4px 8px';
-            item.style.background = 'rgba(255,255,255,0.05)';
-            item.style.borderRadius = '4px';
+            item.className = 'segment-item';
             
+            const leftCol = document.createElement('div');
+            leftCol.style.display = 'flex';
+            leftCol.style.alignItems = 'center';
+            leftCol.style.gap = '8px';
+            leftCol.style.cursor = segment.movable ? 'pointer' : 'default';
+
+            const dot = document.createElement('span');
+            dot.className = 'segment-color-dot';
+            dot.dataset.segmentId = segment.id;
+            const segColor = this.getSegmentColor(segment.id);
+            const hexStr = `#${segColor.getHexString()}`;
+            dot.style.backgroundColor = hexStr;
+            if (this.labelsMode) {
+                dot.style.boxShadow = `0 0 6px ${hexStr}`;
+                dot.style.opacity = '1.0';
+                dot.style.transform = 'scale(1.15)';
+            } else {
+                dot.style.opacity = '0.35';
+                dot.style.boxShadow = 'none';
+                dot.style.transform = 'scale(1.0)';
+            }
+
             const name = document.createElement('span');
             name.style.color = 'white';
             name.style.fontSize = '0.9rem';
             name.innerText = segment.label || `Segment ${segment.id}`;
             
+            leftCol.appendChild(dot);
+            leftCol.appendChild(name);
+
+            if (segment.movable) {
+                leftCol.onclick = () => {
+                    const hitbox = this.hitboxes.get(segment.id);
+                    if (hitbox) {
+                        this.selectObject(hitbox);
+                    }
+                };
+            }
+            
             const eyeBtn = document.createElement('button');
+            eyeBtn.className = 'segment-eye-btn';
             eyeBtn.style.background = 'none';
             eyeBtn.style.border = 'none';
             eyeBtn.style.cursor = 'pointer';
-            eyeBtn.style.fontSize = '1.1rem';
-            eyeBtn.innerText = '👁️';
-            eyeBtn.title = "Toggle Physics Hull";
+            eyeBtn.style.color = '#cbd5e1';
+            eyeBtn.style.padding = '2px 4px';
+            eyeBtn.style.display = 'flex';
+            eyeBtn.style.alignItems = 'center';
+            eyeBtn.style.justifyContent = 'center';
+            eyeBtn.title = "Hide Object";
+            eyeBtn.innerHTML = EYE_OPEN_SVG;
             
-            eyeBtn.style.opacity = this.showHulls ? '1.0' : '0.3';
-            
-            eyeBtn.onclick = () => {
+            eyeBtn.onclick = (e) => {
+                e.stopPropagation();
+                const splat = this.segments.get(segment.id);
                 const hitbox = this.hitboxes.get(segment.id);
+
+                const isCurrentlyVisible = splat ? splat.visible : true;
+                const nextVisible = !isCurrentlyVisible;
+
+                if (splat) splat.visible = nextVisible;
                 if (hitbox) {
-                    const isVisible = hitbox.userData.hullVisible !== false;
-                    hitbox.userData.hullVisible = !isVisible;
-                    eyeBtn.style.opacity = hitbox.userData.hullVisible ? '1.0' : '0.3';
-                    this.updateHullVisibility();
+                    hitbox.userData.objectVisible = nextVisible;
+                    hitbox.visible = nextVisible && (this.interactionMode && hitbox.userData.hullVisible !== false);
+                    if (hitbox.userData.edgeHelper) {
+                        hitbox.userData.edgeHelper.visible = nextVisible && (this.showHulls && hitbox.userData.hullVisible !== false);
+                    }
                 }
+
+                eyeBtn.innerHTML = nextVisible ? EYE_OPEN_SVG : EYE_CLOSED_SVG;
+                eyeBtn.title = nextVisible ? "Hide Object" : "Show Object";
             };
             
-            item.appendChild(name);
+            item.appendChild(leftCol);
             item.appendChild(eyeBtn);
             list.appendChild(item);
         });
+
+        const sceneGraphPanel = document.getElementById('scene-graph-panel');
+        if (sceneGraphPanel && manifest.segments.length > 0) {
+            sceneGraphPanel.style.display = 'block';
+        }
+    }
+
+    populateSceneGraphForSinglePly(uniqueLabels, labelMap = {}) {
+        const list = document.getElementById('scene-graph-list');
+        if (!list) return;
+
+        list.innerHTML = '';
+        uniqueLabels.forEach(labelId => {
+            const item = document.createElement('div');
+            item.className = 'segment-item';
+
+            const leftCol = document.createElement('div');
+            leftCol.style.display = 'flex';
+            leftCol.style.alignItems = 'center';
+            leftCol.style.gap = '8px';
+
+            const dot = document.createElement('span');
+            dot.className = 'segment-color-dot';
+            dot.dataset.segmentId = labelId;
+            const segColor = this.getSegmentColor(labelId);
+            const hexStr = `#${segColor.getHexString()}`;
+            dot.style.backgroundColor = hexStr;
+            if (this.labelsMode) {
+                dot.style.boxShadow = `0 0 6px ${hexStr}`;
+                dot.style.opacity = '1.0';
+                dot.style.transform = 'scale(1.15)';
+            } else {
+                dot.style.opacity = '0.35';
+                dot.style.boxShadow = 'none';
+                dot.style.transform = 'scale(1.0)';
+            }
+
+            const name = document.createElement('span');
+            name.style.color = 'white';
+            name.style.fontSize = '0.9rem';
+            let labelName = labelMap[labelId] || labelMap[String(labelId)];
+            if (!labelName) {
+                labelName = labelId === 0 ? 'background' : `Segment ${labelId}`;
+            }
+            name.innerText = labelName;
+
+            leftCol.appendChild(dot);
+            leftCol.appendChild(name);
+
+            const eyeBtn = document.createElement('button');
+            eyeBtn.className = 'segment-eye-btn';
+            eyeBtn.style.background = 'none';
+            eyeBtn.style.border = 'none';
+            eyeBtn.style.cursor = 'pointer';
+            eyeBtn.style.color = '#cbd5e1';
+            eyeBtn.style.padding = '2px 4px';
+            eyeBtn.style.display = 'flex';
+            eyeBtn.style.alignItems = 'center';
+            eyeBtn.style.justifyContent = 'center';
+            eyeBtn.title = "Hide Object";
+            eyeBtn.innerHTML = EYE_OPEN_SVG;
+
+            eyeBtn.onclick = (e) => {
+                e.stopPropagation();
+                this.toggleSinglePlyLabelVisibility(labelId, eyeBtn);
+            };
+
+            item.appendChild(leftCol);
+            item.appendChild(eyeBtn);
+            list.appendChild(item);
+        });
+
+        const sceneGraphPanel = document.getElementById('scene-graph-panel');
+        if (sceneGraphPanel && uniqueLabels.length > 0) {
+            sceneGraphPanel.style.display = 'block';
+        }
+    }
+
+    setupSinglePlyLabelShader(splat) {
+        if (!splat || !this.singlePlyLabels) return;
+        const { numVertices } = this.singlePlyLabels;
+
+        if (this.singlePlyRgbaArray) {
+            this.singlePlyRgbaArray.dispose();
+            this.singlePlyRgbaArray = null;
+        }
+
+        this.singlePlyRgbaArray = new RgbaArray({
+            array: new Uint8Array(numVertices * 4),
+            count: numVertices
+        });
+
+        this.updateSinglePlyRgba(splat);
+    }
+
+    updateSinglePlyRgba(splat) {
+        if (!splat) {
+            splat = this.segments.values().next().value;
+        }
+        if (!splat || !this.singlePlyLabels || !this.singlePlyRgbaArray) return;
+
+        const { numVertices, labels, origRgba } = this.singlePlyLabels;
+        const target = this.singlePlyRgbaArray.array;
+        const hasHidden = this.hiddenLabelIds.size > 0;
+        const labelsOn = this.labelsMode;
+
+        // If labels are OFF and nothing is hidden, restore full photorealistic rendering (splatRgba = null)
+        if (!labelsOn && !hasHidden) {
+            if (splat.splatRgba) {
+                splat.splatRgba = null;
+                if (typeof splat.updateGenerator === 'function') {
+                    splat.updateGenerator();
+                }
+            }
+            return;
+        }
+
+        const blend = 0.8;
+        for (let i = 0; i < numVertices; i++) {
+            const off = i * 4;
+            const lbl = labels[i];
+            const isHidden = this.hiddenLabelIds.has(lbl);
+
+            if (isHidden) {
+                target[off + 0] = 0;
+                target[off + 1] = 0;
+                target[off + 2] = 0;
+                target[off + 3] = 0;
+            } else if (labelsOn) {
+                const origR = origRgba[off + 0];
+                const origG = origRgba[off + 1];
+                const origB = origRgba[off + 2];
+                const origA = origRgba[off + 3];
+
+                const pal = LABEL_PALETTE[Math.abs(lbl) % 256];
+                target[off + 0] = Math.round(origR * (1 - blend) + pal[0] * blend);
+                target[off + 1] = Math.round(origG * (1 - blend) + pal[1] * blend);
+                target[off + 2] = Math.round(origB * (1 - blend) + pal[2] * blend);
+                target[off + 3] = origA;
+            } else {
+                target[off + 0] = origRgba[off + 0];
+                target[off + 1] = origRgba[off + 1];
+                target[off + 2] = origRgba[off + 2];
+                target[off + 3] = origRgba[off + 3];
+            }
+        }
+
+        this.singlePlyRgbaArray.needsUpdate = true;
+        if (this.singlePlyRgbaArray.source) {
+            this.singlePlyRgbaArray.source.needsUpdate = true;
+        }
+
+        if (splat.splatRgba !== this.singlePlyRgbaArray) {
+            splat.splatRgba = this.singlePlyRgbaArray;
+        }
+        if (typeof splat.updateGenerator === 'function') {
+            splat.updateGenerator();
+        }
+    }
+
+    toggleSinglePlyLabelVisibility(labelId, eyeBtn) {
+        if (!this.singlePlyLabels) return;
+
+        const isCurrentlyHidden = this.hiddenLabelIds.has(labelId);
+        if (isCurrentlyHidden) {
+            this.hiddenLabelIds.delete(labelId);
+            eyeBtn.innerHTML = EYE_OPEN_SVG;
+            eyeBtn.title = "Hide Object";
+        } else {
+            this.hiddenLabelIds.add(labelId);
+            eyeBtn.innerHTML = EYE_CLOSED_SVG;
+            eyeBtn.title = "Show Object";
+        }
+
+        this.updateSinglePlyRgba();
     }
 
     // ── Splat Segment Loading ───────────────────────────────────────────────
@@ -549,6 +1002,10 @@ export class SceneBuilder {
 
         this.scene.add(splat);
         this.segments.set(segment.id, splat);
+
+        if (this.labelsMode) {
+            this.applySemanticColorToSplat(segment.id, splat);
+        }
         
         const color = segment.movable ? 0xef4444 : 0x3b82f6;
         const glbUrl = url.replace(segment.file, segment.collision);
@@ -661,11 +1118,13 @@ export class SceneBuilder {
             if (this.interactionMode) {
                 btn.classList.add('active');
                 const sceneGraphPanel = document.getElementById('scene-graph-panel');
-                if (sceneGraphPanel && this.hitboxes.size > 0) sceneGraphPanel.style.display = 'block';
+                if (sceneGraphPanel && (this.hitboxes.size > 0 || this.segments.size > 0)) sceneGraphPanel.style.display = 'block';
             } else {
                 btn.classList.remove('active');
-                const sceneGraphPanel = document.getElementById('scene-graph-panel');
-                if (sceneGraphPanel) sceneGraphPanel.style.display = 'none';
+                if (!this.labelsMode) {
+                    const sceneGraphPanel = document.getElementById('scene-graph-panel');
+                    if (sceneGraphPanel) sceneGraphPanel.style.display = 'none';
+                }
             }
             
             this.updateHullVisibility();
@@ -677,6 +1136,135 @@ export class SceneBuilder {
                 if (modeBtn) modeBtn.style.display = 'none';
                 const resetObjBtn = document.getElementById('reset-object-btn');
                 if (resetObjBtn) resetObjBtn.style.display = 'none';
+            }
+        });
+    }
+
+    setupLabelsToggle() {
+        this.labelsMode = false;
+        const btn = document.getElementById('toggle-labels-btn');
+        if (!btn) return;
+        
+        btn.addEventListener('click', () => {
+            this.setSemanticColorsEnabled(!this.labelsMode);
+        });
+    }
+
+    setSemanticColorsEnabled(enabled) {
+        this.labelsMode = enabled;
+        const btn = document.getElementById('toggle-labels-btn');
+        if (btn) {
+            btn.innerText = `Labels: ${this.labelsMode ? 'ON' : 'OFF'}`;
+            if (this.labelsMode) {
+                btn.classList.add('active');
+            } else {
+                btn.classList.remove('active');
+            }
+        }
+
+        const sceneGraphPanel = document.getElementById('scene-graph-panel');
+        if (sceneGraphPanel) {
+            if (this.labelsMode) {
+                if (this.segments.size > 0 || this.singlePlyLabels) sceneGraphPanel.style.display = 'block';
+            } else if (!this.interactionMode) {
+                sceneGraphPanel.style.display = 'none';
+            }
+        }
+
+        if (this.singlePlyLabels) {
+            this.updateSinglePlyRgba();
+        } else if (this.isManifestScene || this.segments.size > 1) {
+            // Multi-segment manifest mode
+            for (const [id, splat] of this.segments.entries()) {
+                this.applySemanticColorToSplat(id, splat);
+            }
+        } else if (this.segments.size === 1) {
+            // Single unsegmented PLY: do not turn orange!
+            const splat = this.segments.values().next().value;
+            if (splat) {
+                splat.objectModifier = null;
+                if (splat.splatRgba) {
+                    splat.splatRgba.dispose();
+                    splat.splatRgba = null;
+                }
+                splat.updateGenerator();
+            }
+            if (this.labelsMode) {
+                const statusEl = document.getElementById('scene-status');
+                if (statusEl) statusEl.innerText = "Notice: This PLY does not contain semantic labels.";
+            }
+        }
+
+        this.updateColorDots();
+    }
+
+    getSegmentColor(id) {
+        const numericId = typeof id === 'number' ? id : parseInt(id, 10);
+        const idx = (isNaN(numericId) || numericId < 0) ? 0 : numericId % 256;
+        const pal = LABEL_PALETTE[idx];
+        return new THREE.Color(pal[0] / 255, pal[1] / 255, pal[2] / 255);
+    }
+
+    applySemanticColorToSplat(id, splat) {
+        if (!splat) return;
+
+        if (this.labelsMode) {
+            const numericId = typeof id === 'number' ? id : parseInt(id, 10);
+            if (numericId === 0 || isNaN(numericId)) {
+                // Neutral grey blend for background (label 0), identical to SuperSplat
+                const bgMod = dyno.dynoBlock({ gsplat: dyno.Gsplat }, { gsplat: dyno.Gsplat }, ({ gsplat }) => {
+                    const rgb = dyno.splitGsplat(gsplat).outputs.rgb;
+                    const gray = dyno.dynoConst('vec3', [128 / 255, 128 / 255, 128 / 255]);
+                    const blendedRgb = dyno.mix(rgb, gray, dyno.dynoConst('float', 204 / 255));
+                    gsplat = dyno.combineGsplat({ gsplat, rgb: blendedRgb });
+                    return { gsplat };
+                });
+                splat.objectModifier = bgMod;
+            } else {
+                // Vivid semantic label color blended onto original Gaussian rgb at 80%
+                const color = this.getSegmentColor(numericId);
+                const objMod = dyno.dynoBlock({ gsplat: dyno.Gsplat }, { gsplat: dyno.Gsplat }, ({ gsplat }) => {
+                    const rgb = dyno.splitGsplat(gsplat).outputs.rgb;
+                    const labelColor = dyno.dynoConst('vec3', [color.r, color.g, color.b]);
+                    const blendedRgb = dyno.mix(rgb, labelColor, dyno.dynoConst('float', 204 / 255));
+                    gsplat = dyno.combineGsplat({ gsplat, rgb: blendedRgb });
+                    return { gsplat };
+                });
+                splat.objectModifier = objMod;
+            }
+        } else {
+            // Restore photorealistic spherical harmonics & original splat colors
+            splat.objectModifier = null;
+        }
+
+        if (typeof splat.updateGenerator === 'function') {
+            splat.updateGenerator();
+        }
+        if (typeof splat.updateVersion === 'function') {
+            splat.updateVersion();
+        }
+        if (splat.initialized && typeof splat.initialized.then === 'function') {
+            splat.initialized.then(() => {
+                if (typeof splat.updateGenerator === 'function') splat.updateGenerator();
+                if (typeof splat.updateVersion === 'function') splat.updateVersion();
+            });
+        }
+    }
+
+    updateColorDots() {
+        const dots = document.querySelectorAll('.segment-color-dot');
+        dots.forEach(dot => {
+            const segId = parseInt(dot.dataset.segmentId, 10);
+            const segColor = this.getSegmentColor(segId);
+            const hexStr = `#${segColor.getHexString()}`;
+            if (this.labelsMode) {
+                dot.style.opacity = '1.0';
+                dot.style.boxShadow = `0 0 6px ${hexStr}`;
+                dot.style.transform = 'scale(1.15)';
+            } else {
+                dot.style.opacity = '0.35';
+                dot.style.boxShadow = 'none';
+                dot.style.transform = 'scale(1.0)';
             }
         });
     }
@@ -698,15 +1286,6 @@ export class SceneBuilder {
             // Mass update hullVisible states
             for (const hitbox of this.hitboxes.values()) {
                 hitbox.userData.hullVisible = this.showHulls;
-            }
-            
-            // Sync UI panel eyes
-            const list = document.getElementById('scene-graph-list');
-            if (list) {
-                const eyes = list.querySelectorAll('button');
-                eyes.forEach(eyeBtn => {
-                    eyeBtn.style.opacity = this.showHulls ? '1.0' : '0.3';
-                });
             }
             
             this.updateHullVisibility();
