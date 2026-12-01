@@ -33,10 +33,22 @@
 
 <body>
 
-  <!-- ── Global Nav ───────────────────────────────────────────────────── -->
+  <!-- ── Global Thin Top Nav ─────────────────────────────────────────── -->
   <nav class="app-nav">
-    <span class="app-nav-title">VIT</span>
-    <button class="nav-link" id="nav-home-btn">Home</button>
+    <div class="app-nav-left">
+      <span class="app-nav-brand">
+        <span class="app-nav-logo" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+        </span>
+        VIT
+      </span>
+      <span class="app-nav-divider" aria-hidden="true"></span>
+      <span class="app-nav-subtitle">Virtual Investigation Tool</span>
+    </div>
+    <div class="app-nav-links">
+      <button class="nav-link" id="nav-home-btn">Home</button>
+      <button class="nav-link" id="nav-renderer-btn">Renderer</button>
+    </div>
   </nav>
 
   <!-- ══════════════════════════════════════════════════════════════════ -->
@@ -45,24 +57,106 @@
   <div id="page-home" class="page">
     <div class="home-content">
 
-      <h1 class="home-title">Virtual Investigation Tool</h1>
-      <p class="home-subtitle">3D Gaussian Splat reconstruction, segmentation and inspection.</p>
+      <!-- Hero Banner -->
+      <header class="home-hero">
+        <span class="home-hero-badge">3D Gaussian Splatting Workstation</span>
+        <h1 class="home-title">Virtual Investigation Tool</h1>
+        <p class="home-subtitle">3D Gaussian reconstruction, open-vocabulary segmentation, and interactive scene inspection.</p>
+      </header>
 
-      <div class="home-actions">
-        <button class="btn btn-primary" id="home-new-btn">+ New Investigation</button>
-        <button class="btn btn-secondary" id="home-skip-btn">Skip to Renderer →</button>
-      </div>
+      <!-- 3 Action Cards -->
+      <section class="home-cards-grid" aria-label="Primary actions">
+        <button class="action-card" id="home-skip-btn">
+          <div class="action-card-top">
+            <span class="action-card-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+            </span>
+            <span class="action-card-arrow" aria-hidden="true">→</span>
+          </div>
+          <h2 class="action-card-title">Open Renderer</h2>
+          <p class="action-card-desc">View and explore 3D Gaussian scenes, masks, physics, and local PLY files.</p>
+        </button>
 
-      <!-- Previous Investigations -->
-      <section class="projects-section">
-        <div class="projects-header">
-          <h2 class="projects-title">Previous Investigations</h2>
-          <button class="btn btn-ghost" id="home-refresh-btn">Refresh</button>
-        </div>
-        <div id="home-projects-list">
-          <p class="projects-empty">No saved projects yet.</p>
-        </div>
+        <button class="action-card" id="home-jobs-btn">
+          <div class="action-card-top">
+            <span class="action-card-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+            </span>
+            <span class="action-card-arrow" aria-hidden="true">→</span>
+          </div>
+          <h2 class="action-card-title">Job List</h2>
+          <p class="action-card-desc">Inspect, resume, or manage recent reconstruction and segmentation jobs.</p>
+        </button>
+
+        <button class="action-card action-card-accent" id="home-new-btn">
+          <div class="action-card-top">
+            <span class="action-card-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </span>
+            <span class="action-card-arrow" aria-hidden="true">→</span>
+          </div>
+          <h2 class="action-card-title">Start New Job</h2>
+          <p class="action-card-desc">Configure a pipeline and run a new reconstruction or segmentation job.</p>
+        </button>
       </section>
+
+      <!-- Bottom Split: Recent Jobs (60%) + Pipeline Overview (40%) -->
+      <div class="home-bottom-grid">
+        <section class="home-panel" id="home-projects-section">
+          <div class="projects-header">
+            <h2 class="projects-title">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent);"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              Recent Jobs
+            </h2>
+            <button class="btn btn-ghost" id="home-refresh-btn">Refresh</button>
+          </div>
+          <div id="home-projects-list">
+            <p class="projects-empty">No saved projects yet.</p>
+          </div>
+        </section>
+
+        <aside class="home-panel pipeline-overview-card" aria-label="Pipeline Overview">
+          <div class="projects-header">
+            <h2 class="projects-title">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent);"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+              Pipeline Overview
+            </h2>
+          </div>
+          <div class="overview-steps">
+            <div class="overview-step">
+              <span class="overview-step-icon">1</span>
+              <div>
+                <h3 class="overview-step-title">Input &amp; COLMAP</h3>
+                <p class="overview-step-desc">Multi-view images or video frames with camera pose estimation.</p>
+              </div>
+            </div>
+            <div class="overview-arrow" aria-hidden="true">↓</div>
+            <div class="overview-step">
+              <span class="overview-step-icon">2</span>
+              <div>
+                <h3 class="overview-step-title">3D Reconstruction</h3>
+                <p class="overview-step-desc">3D Gaussian Splatting (3DGS) scene training.</p>
+              </div>
+            </div>
+            <div class="overview-arrow" aria-hidden="true">↓</div>
+            <div class="overview-step">
+              <span class="overview-step-icon">3</span>
+              <div>
+                <h3 class="overview-step-title">Open-Vocab Segmentation</h3>
+                <p class="overview-step-desc">Auto or Virtual Camera multi-view mask voting (SAM + CLIP).</p>
+              </div>
+            </div>
+            <div class="overview-arrow" aria-hidden="true">↓</div>
+            <div class="overview-step">
+              <span class="overview-step-icon">4</span>
+              <div>
+                <h3 class="overview-step-title">VR &amp; Scene Export</h3>
+                <p class="overview-step-desc">Collision meshes, alignment, and interactive 3D inspection.</p>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
 
     </div>
   </div>
@@ -441,6 +535,7 @@
           <button id="toggle-interaction-btn" class="primary-btn">Interaction: OFF</button>
           <button id="toggle-labels-btn" class="primary-btn">Labels: OFF</button>
           <button id="toggle-hull-btn" class="primary-btn">Hulls: OFF</button>
+          <button id="toggle-boundary-btn" class="primary-btn">Boundary Box: OFF</button>
           <button id="toggle-physics-btn" class="primary-btn">Physics: OFF</button>
           <button id="reset-object-btn" class="primary-btn" style="display: none;">Reset Object</button>
         </div>

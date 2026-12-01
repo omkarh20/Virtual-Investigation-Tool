@@ -49,6 +49,8 @@ export class SceneBuilder {
         
         this.interactionMode = false;
         this.labelsMode = false;
+        this.showHulls = false;
+        this.showBoundaryBox = false;
         this.singlePlyLabels = null;
         this.singlePlyRgbaArray = null;
         this.hiddenLabelIds = new Set();
@@ -68,6 +70,7 @@ export class SceneBuilder {
         this.setupGizmoSync();
         this.setupRectSelection();
         this.setupHullToggle();
+        this.setupBoundaryToggle();
     }
 
     // ── PLY Label Parsing ───────────────────────────────────────────────────
@@ -253,10 +256,13 @@ export class SceneBuilder {
 
             // Try to resolve label names from job or session
             let labelMap = {};
-            const activeJobId = this.alignmentJobId || sessionStorage.getItem('vit_job_id');
+            const activeJobId = this.currentJobId || this.alignmentJobId || sessionStorage.getItem('vit_job_id');
             if (activeJobId) {
                 try {
-                    const res = await fetch(`http://${window.location.hostname}:8000/jobs/${activeJobId}/label_map.json`);
+                    let res = await fetch(`http://${window.location.hostname}:8000/jobs/${activeJobId}/segmentation/label_map.json`);
+                    if (!res.ok) {
+                        res = await fetch(`http://${window.location.hostname}:8000/jobs/${activeJobId}/label_map.json`);
+                    }
                     if (res.ok) labelMap = await res.json();
                 } catch (e) {}
             }
@@ -289,6 +295,44 @@ export class SceneBuilder {
                 console.error("Error initializing splat:", e);
                 URL.revokeObjectURL(url);
             });
+        }
+    }
+
+    async loadSegmentedPly(jobId) {
+        const statusEl = document.getElementById('scene-status');
+        if (statusEl) statusEl.innerText = `Loading segmented point cloud for Job ${jobId.slice(0, 8)}...`;
+        
+        try {
+            this.clearScene();
+            this.currentJobId = jobId;
+            sessionStorage.setItem('vit_job_id', jobId);
+
+            const url = `http://${window.location.hostname}:8000/download/${jobId}/4`;
+            const res = await fetch(url);
+            if (!res.ok) throw new Error("Could not download segmented point cloud");
+            
+            const blob = await res.blob();
+            const file = new File([blob], 'labelled_point_cloud.ply');
+            await this.loadFromFile(file);
+
+            // Fetch label_map.json from segmentation directory if not already populated
+            try {
+                const mapRes = await fetch(`http://${window.location.hostname}:8000/jobs/${jobId}/segmentation/label_map.json`);
+                if (mapRes.ok) {
+                    const labelMap = await mapRes.json();
+                    if (this.singlePlyLabels) {
+                        this.populateSceneGraphForSinglePly(this.singlePlyLabels.uniqueLabels, labelMap);
+                    }
+                }
+            } catch (err) {
+                console.warn("Could not fetch segmentation/label_map.json:", err);
+            }
+
+            // Automatically turn on semantic colors
+            this.setSemanticColorsEnabled(true);
+        } catch (e) {
+            console.error(e);
+            if (statusEl) statusEl.innerText = `Error: ${e.message}`;
         }
     }
 
@@ -680,6 +724,13 @@ export class SceneBuilder {
         const sceneGraphPanel = document.getElementById('scene-graph-panel');
         if (sceneGraphPanel) sceneGraphPanel.style.display = 'none';
         
+        this.showBoundaryBox = false;
+        const bBtn = document.getElementById('toggle-boundary-btn');
+        if (bBtn) {
+            bBtn.innerText = 'Boundary Box: OFF';
+            bBtn.classList.remove('active');
+        }
+
         window.dispatchEvent(new Event('scene-cleared'));
     }
 
@@ -1304,6 +1355,37 @@ export class SceneBuilder {
         }
     }
 
+    setupBoundaryToggle() {
+        this.showBoundaryBox = false;
+        const btn = document.getElementById('toggle-boundary-btn');
+        if (!btn) return;
+
+        btn.addEventListener('click', () => {
+            this.showBoundaryBox = !this.showBoundaryBox;
+            btn.innerText = `Boundary Box: ${this.showBoundaryBox ? 'ON' : 'OFF'}`;
+            if (this.showBoundaryBox) {
+                btn.classList.add('active');
+            } else {
+                btn.classList.remove('active');
+            }
+            this.updateBoundaryVisibility();
+        });
+    }
+
+    updateBoundaryVisibility() {
+        for (const hitbox of this.hitboxes.values()) {
+            if (hitbox.userData && hitbox.userData.roomBoundaryMesh) {
+                hitbox.userData.roomBoundaryMesh.visible = this.showBoundaryBox;
+            } else {
+                hitbox.traverse((child) => {
+                    if (child.userData && child.userData.isRoomBoundary) {
+                        child.visible = this.showBoundaryBox;
+                    }
+                });
+            }
+        }
+    }
+
     setupGizmoModeToggle() {
         const transBtn = document.getElementById('gizmo-translate-btn');
         const rotBtn = document.getElementById('gizmo-rotate-btn');
@@ -1821,8 +1903,9 @@ export class SceneBuilder {
             hit = movableHits[0].object;
         } else {
             const fallback = this.raycaster.intersectObjects([...staticHitboxes, ...dummyMeshes], true);
-            if (fallback.length > 0) {
-                let obj = fallback[0].object;
+            const validFallback = fallback.filter(item => !item.object.userData?.isRoomBoundary);
+            if (validFallback.length > 0) {
+                let obj = validFallback[0].object;
                 while (obj && !obj.userData.label && obj.parent) obj = obj.parent;
                 hit = obj;
             }

@@ -95,6 +95,9 @@ export class PhysicsManager {
                 depthWrite: false
             });
             const roomMesh = new THREE.Mesh(roomGeo, roomMat);
+            roomMesh.name = "roomBoundaryBox";
+            roomMesh.userData = { isRoomBoundary: true };
+            roomMesh.visible = false; // Hidden by default
             roomMesh.position.copy(center);
             
             // Add a wireframe for a cool grid-like boundary effect
@@ -105,10 +108,13 @@ export class PhysicsManager {
                 opacity: 0.3 
             });
             const roomWireframe = new THREE.LineSegments(edges, edgeMat);
+            roomWireframe.name = "roomBoundaryWireframe";
+            roomWireframe.userData = { isRoomBoundary: true };
             roomMesh.add(roomWireframe);
             
             // Add it to the main mesh so it renders
             mesh.add(roomMesh);
+            mesh.userData.roomBoundaryMesh = roomMesh;
             // --------------------------------
 
             this.world.addBody(body);

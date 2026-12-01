@@ -17,9 +17,10 @@ from runners.colmap_dense import run_colmap_dense
 from runners.train_3dgs import run_3dgs_training
 from vr_exporter import process_vr_export
 
+from datetime import datetime, timezone
 from fastapi import FastAPI, File, UploadFile, WebSocket, WebSocketDisconnect, Form
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import JSONResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from ultralytics import YOLO
@@ -406,6 +407,7 @@ async def continue_pipeline(body: dict) -> JSONResponse:
     mode = body.get("mode", "step")
     config_update = body.get("config", {})
     jobs[job_id]["run_mode"] = mode
+    jobs[job_id]["end_phase"] = None
     if config_update:
         jobs[job_id]["config"].update(config_update)
     save_job_metadata(job_id)
@@ -706,17 +708,64 @@ async def get_result(job_id: str) -> JSONResponse:
 async def health() -> JSONResponse:
     return JSONResponse({"status": "ok", "version": "0.1.0-modular"})
 
+IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
+
+def _find_job_thumbnail_path(job_id: str) -> str | None:
+    """Return the first image path in the job's input directory, if any."""
+    candidates = [
+        os.path.join(JOBS_DIR, job_id, "input", "images"),
+        os.path.join(JOBS_DIR, job_id, "input"),
+    ]
+    for folder in candidates:
+        if os.path.isdir(folder):
+            for fname in sorted(os.listdir(folder)):
+                if fname.lower().endswith(IMAGE_EXTENSIONS):
+                    fpath = os.path.join(folder, fname)
+                    if os.path.isfile(fpath):
+                        return fpath
+    return None
+
 @app.get("/jobs")
 async def list_jobs() -> JSONResponse:
-    return JSONResponse([
-        {
-            "job_id": jid, 
-            "status": j["status"], 
+    result = []
+    for jid, j in jobs.items():
+        meta_path = os.path.join(JOBS_DIR, jid, "metadata.json")
+        updated_at = None
+        if os.path.exists(meta_path):
+            mtime = os.path.getmtime(meta_path)
+            updated_at = datetime.fromtimestamp(mtime, tz=timezone.utc).isoformat()
+        thumb_path = _find_job_thumbnail_path(jid)
+        result.append({
+            "job_id": jid,
+            "status": j["status"],
             "filename": j.get("filename", ""),
-            "project_name": j.get("project_name", "")
-        }
-        for jid, j in jobs.items()
-    ])
+            "project_name": j.get("project_name", ""),
+            "completed_phases": j.get("completed_phases", []),
+            "updated_at": updated_at,
+            "thumbnail": f"/jobs/{jid}/thumbnail" if thumb_path else None,
+        })
+    return JSONResponse(result)
+
+@app.get("/jobs/{job_id}/thumbnail")
+async def get_job_thumbnail(job_id: str) -> Response:
+    if job_id not in jobs:
+        return JSONResponse({"error": "Unknown job_id"}, status_code=404)
+    thumb_path = _find_job_thumbnail_path(job_id)
+    if not thumb_path:
+        return JSONResponse({"error": "No thumbnail available"}, status_code=404)
+    try:
+        with Image.open(thumb_path) as img:
+            img = img.convert("RGB")
+            img.thumbnail((200, 200))
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=82)
+            return Response(
+                content=buf.getvalue(),
+                media_type="image/jpeg",
+                headers={"Cache-Control": "public, max-age=3600"},
+            )
+    except Exception as e:
+        return JSONResponse({"error": f"Thumbnail error: {e}"}, status_code=500)
 
 @app.delete("/jobs/{job_id}")
 async def delete_job(job_id: str) -> JSONResponse:

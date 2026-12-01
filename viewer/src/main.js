@@ -18,9 +18,12 @@ import { initPipelinePage } from './PipelinePage.js';
 initHomePage();
 initPipelinePage();
 
-// ── Nav home button ──────────────────────────────────────────────────────────
+// ── Nav buttons ──────────────────────────────────────────────────────────────
 const navHomeBtn = document.getElementById('nav-home-btn');
 if (navHomeBtn) navHomeBtn.addEventListener('click', () => router.goHome());
+
+const navRendererBtn = document.getElementById('nav-renderer-btn');
+if (navRendererBtn) navRendererBtn.addEventListener('click', () => router.goRenderer());
 
 // ── Lazy renderer init ───────────────────────────────────────────────────────
 // Called by the router the first time the user navigates to #/renderer.
@@ -55,9 +58,11 @@ function initRenderer() {
 
     // 4. Grid helper
     const gridHelper = new THREE.GridHelper(10, 10, 0x4f46e5, 0x4f46e5);
+    gridHelper.name = 'gridHelper';
     gridHelper.material.opacity = 0.2;
     gridHelper.material.transparent = true;
     scene.add(gridHelper);
+    scene.userData.gridHelper = gridHelper;
 
     // 5. Camera controls
     const orbitControls = new OrbitControls(camera, renderer.domElement);
@@ -124,9 +129,13 @@ function initRenderer() {
     const sceneBuilder = new SceneBuilder(scene, camera, transformControls, disableControls, enableControls, physicsManager);
     
     window.addEventListener('route:renderer', (e) => {
+        const segMatch = e.detail.hash.match(/\?seg=([^&]+)/);
         const alignMatch = e.detail.hash.match(/\?align=([^&]+)/);
         const vcamMatch = e.detail.hash.match(/\?vcam=([^&]+)/);
-        if (alignMatch) {
+        if (segMatch) {
+            const jobId = segMatch[1];
+            sceneBuilder.loadSegmentedPly(jobId);
+        } else if (alignMatch) {
             const jobId = alignMatch[1];
             sceneBuilder.loadPointCloudForAlignment(jobId);
         } else if (vcamMatch) {
@@ -140,7 +149,7 @@ function initRenderer() {
     });
 
     // 8. Virtual Camera Manager
-    const vcManager = new VirtualCameraManager(scene, camera, renderer, transformControls, orbitControls);
+    const vcManager = new VirtualCameraManager(scene, camera, renderer, transformControls, orbitControls, gridHelper);
 
     // View Helper Gizmo
     const viewHelper = new ViewHelper(camera, renderer.domElement);
