@@ -21,6 +21,7 @@ warnings.filterwarnings("ignore", category=UserWarning, module="segment_anything
 from runners.colmap_sparse import run_colmap_sparse, run_colmap_pipeline
 from runners.colmap_dense import run_colmap_dense
 from runners.train_3dgs import run_3dgs_training
+from runners.run_segmentation import run_segmentation
 from vr_exporter import process_vr_export
 from runners.mesh_pipeline import run_unsegmented_mesh_pipeline, run_mesh_segmentation_pipeline
 from runners.run_vr_export import run_vr_export
@@ -115,12 +116,11 @@ async def push(job_id: str, msg: dict | None) -> None:
 
 
 PHASES = [
-    {"id": 1, "label": "Preparing Images",   "runner": process_inputs},
-    {"id": 2, "label": "COLMAP",              "runner": run_colmap_sparse},
-    {"id": 3, "label": "COLMAP Dense",        "runner": run_colmap_dense, "optional": True},
-    {"id": 4, "label": "3DGS Training",       "runner": run_3dgs_training},
-    {"id": 5, "label": "Segmentation & Meshing", "runner": run_mesh_segmentation_pipeline},
-    {"id": 6, "label": "VR Export",           "runner": run_vr_export},
+    {"id": 1, "label": "COLMAP",        "runner": run_colmap_pipeline},
+    {"id": 2, "label": "COLMAP Dense",  "runner": run_colmap_dense, "optional": True},
+    {"id": 3, "label": "3DGS Training", "runner": run_3dgs_training},
+    {"id": 4, "label": "Segmentation",  "runner": run_segmentation},
+    {"id": 5, "label": "VR Export",     "runner": run_vr_export},
 ]
 
 async def run_pipeline_orchestrator(job_id: str, end_phase: int | None = None):

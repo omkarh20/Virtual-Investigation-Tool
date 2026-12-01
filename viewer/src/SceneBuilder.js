@@ -1810,8 +1810,9 @@ export class SceneBuilder {
             }
 
             if (this.selectedId === null) {
-                // Whole-scene transform: propagate delta from primary segment to all other segments & hitboxes
-                if (attached && prevScenePos && prevSceneQuat && prevSceneScale) {
+                // Only propagate whole-scene transform when gizmo is attached to the primary scene segment (not VCam markers)
+                const primarySeg = this.segments.values().next().value;
+                if (attached && attached === primarySeg && prevScenePos && prevSceneQuat && prevSceneScale) {
                     const deltaPos = new THREE.Vector3().subVectors(attached.position, prevScenePos);
                     const deltaQuat = attached.quaternion.clone().multiply(prevSceneQuat.clone().invert());
                     const scaleRatio = new THREE.Vector3(

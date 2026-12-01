@@ -904,7 +904,7 @@ body.in-renderer .app-sidebar {
   margin-bottom: 12px;
   overflow: hidden;
 }
-.config-accordion summary {
+.config-accordion > summary {
   cursor: pointer;
   padding: 12px 16px;
   font-size: 0.9rem;
@@ -916,17 +916,17 @@ body.in-renderer .app-sidebar {
   justify-content: space-between;
   user-select: none;
 }
-.config-accordion summary::-webkit-details-marker { display: none; }
-.config-accordion summary::after {
+.config-accordion > summary::-webkit-details-marker { display: none; }
+.config-accordion > summary::after {
   content: "▸";
   color: var(--text-muted);
   transition: transform 0.15s ease;
 }
-.config-accordion[open] summary::after {
+.config-accordion[open] > summary::after {
   transform: rotate(90deg);
   color: var(--vs-celadon);
 }
-.config-accordion[open] summary {
+.config-accordion[open] > summary {
   border-bottom: 1px solid var(--border-subtle);
 }
 .config-accordion .config-section {

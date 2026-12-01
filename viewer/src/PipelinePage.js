@@ -235,22 +235,32 @@ export function initPipelinePage() {
         }
         const cfgSeg = document.getElementById('cfg-section-seg');
         const cfgVrexport = document.getElementById('cfg-section-vrexport');
-        
+        const accPrep = document.getElementById('acc-prep');
+        const accColmap = document.getElementById('acc-colmap');
+        const acc3dgs = document.getElementById('acc-3dgs');
+        const accSeg = document.getElementById('acc-seg');
+        const accVr = document.getElementById('acc-vr');
+
+        const toggleAcc = (acc, section, show, openInAdv = false) => {
+            if (acc) {
+                acc.style.display = show ? 'block' : 'none';
+                if (show && openInAdv) acc.open = true;
+            }
+            if (section) section.style.display = show ? 'block' : 'none';
+        };
+
         if (isAdvancedMode) {
-            if (cfgPrep) cfgPrep.style.display = (phase === 1) ? 'block' : 'none';
-            if (cfgColmap) cfgColmap.style.display = (phase === 1 || phase === 2) ? 'block' : 'none';
-            if (cfg3dgs) cfg3dgs.style.display = (phase === 3) ? 'block' : 'none';
-            if (cfgSeg) cfgSeg.style.display = (phase === 4) ? 'block' : 'none';
-            if (cfgVrexport) cfgVrexport.style.display = (phase === 5) ? 'block' : 'none';
-            
-            // Dynamic text logic handled in phase switch above
+            toggleAcc(accPrep, cfgPrep, phase === 1, true);
+            toggleAcc(accColmap, cfgColmap, phase === 1 || phase === 2, true);
+            toggleAcc(acc3dgs, cfg3dgs, phase === 3, true);
+            toggleAcc(accSeg, cfgSeg, phase === 4, true);
+            toggleAcc(accVr, cfgVrexport, phase === 5, true);
         } else {
-            if (cfgPrep) cfgPrep.style.display = 'block';
-            if (cfgColmap) cfgColmap.style.display = 'block';
-            if (cfg3dgs) cfg3dgs.style.display = 'block';
-            if (cfgSeg) cfgSeg.style.display = 'block';
-            if (cfgVrexport) cfgVrexport.style.display = 'block';
-            if (cfgVrexport) cfgVrexport.style.display = 'block';
+            toggleAcc(accPrep, cfgPrep, true, false);
+            toggleAcc(accColmap, cfgColmap, true, false);
+            toggleAcc(acc3dgs, cfg3dgs, true, false);
+            toggleAcc(accSeg, cfgSeg, true, false);
+            toggleAcc(accVr, cfgVrexport, true, false);
         }
     }
 
@@ -777,6 +787,20 @@ export function initPipelinePage() {
         // Add the wrapper first so it's in the DOM
         phaseConfigPreview.appendChild(wrapper);
         
+        // Wire cloned Auto / VCam segmentation mode buttons in preview
+        const pAuto = phaseConfigPreview.querySelector('#preview-seg-mode-auto');
+        const pVcam = phaseConfigPreview.querySelector('#preview-seg-mode-vcam');
+        if (pAuto && pVcam) {
+            pAuto.addEventListener('click', () => {
+                pAuto.classList.add('active-mode');
+                pVcam.classList.remove('active-mode');
+            });
+            pVcam.addEventListener('click', () => {
+                pVcam.classList.add('active-mode');
+                pAuto.classList.remove('active-mode');
+            });
+        }
+
         // Dynamically update UI if they toggle the manual align checkbox while paused
         const previewAlignBox = phaseConfigPreview.querySelector('#preview-cfg-vr-manual-align');
         if (previewAlignBox && nextPhase === 5) {
