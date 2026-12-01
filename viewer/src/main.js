@@ -56,13 +56,7 @@ function initRenderer() {
     dirLight.position.set(5, 10, 7);
     scene.add(dirLight);
 
-    // 4. Grid helper
-    const gridHelper = new THREE.GridHelper(10, 10, 0x4f46e5, 0x4f46e5);
-    gridHelper.name = 'gridHelper';
-    gridHelper.material.opacity = 0.2;
-    gridHelper.material.transparent = true;
-    scene.add(gridHelper);
-    scene.userData.gridHelper = gridHelper;
+
     // 5. Camera controls
     const orbitControls = new OrbitControls(camera, renderer.domElement);
     orbitControls.enableDamping = true;
@@ -474,7 +468,6 @@ function initRenderer() {
   };
 
     // 8. Virtual Camera Manager
-    const vcManager = new VirtualCameraManager(scene, camera, renderer, transformControls, orbitControls);
     sceneBuilder.setVirtualCameraManager(vcManager);
 
     // 8.1 Setup Scene Alignment Rotations
