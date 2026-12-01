@@ -1,3 +1,5 @@
+"""mesh_pipeline.py — Standalone/pipeline mesh extraction and segmented mesh generation utilities."""
+
 import os
 import sys
 import json

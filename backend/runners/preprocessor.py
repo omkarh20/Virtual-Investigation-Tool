@@ -1,3 +1,5 @@
+"""preprocessor.py — Extracts frames from uploaded videos (FFmpeg) or unpacks image/workspace archives."""
+
 import os
 import zipfile
 import shutil

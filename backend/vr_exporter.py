@@ -1,3 +1,8 @@
+"""
+vr_exporter.py — Splits a labeled 3DGS .ply into per-segment .ply files,
+generates collision meshes (Poisson surface or convex hull), and writes manifest.json.
+"""
+
 import os
 import json
 import numpy as np
@@ -6,15 +11,17 @@ import trimesh
 try:
     from runners.mesh_utils import extract_poisson_mesh
 except ImportError:
-    try:
-        from backend.runners.mesh_utils import extract_poisson_mesh
-    except ImportError:
-        from .runners.mesh_utils import extract_poisson_mesh
+    from backend.runners.mesh_utils import extract_poisson_mesh
 
 def process_vr_export(job_id: str, input_ply_path: str, output_dir: str, mesh_mode: str = "poisson"):
     """
-    Reads a labeled .ply file, splits it by segment label, generates bounding boxes
-    and collision meshes (Poisson surface meshes or convex hulls), and produces a manifest.json.
+    Export a segmented 3DGS point cloud into VR/renderer-ready assets.
+
+    Args:
+        job_id: Unique job identifier written into manifest.json.
+        input_ply_path: Path to the labeled .ply file.
+        output_dir: Destination directory for segment .plys, .glb colliders, and manifest.json.
+        mesh_mode: 'poisson' for detailed surface collision meshes, or 'hull' for convex hulls.
     """
     os.makedirs(output_dir, exist_ok=True)
     

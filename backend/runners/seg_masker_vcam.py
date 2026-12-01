@@ -1,3 +1,5 @@
+"""seg_masker_vcam.py — Phase 4 sub-step (Virtual Camera mode): runs 2D segmentation on rendered virtual views."""
+
 import os
 import sys
 import asyncio

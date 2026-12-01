@@ -12,12 +12,7 @@ import { router } from './router.js';
 
 const BACKEND = `http://${window.location.hostname}:8000`;
 
-const PLACEHOLDER_THUMBS = [
-    '/placeholders/capture.png',
-    '/placeholders/projection.png',
-    '/placeholders/teaser.png',
-    '/placeholders/vcam.png',
-];
+const THUMB_PLACEHOLDER_HTML = `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--text-muted);"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>`;
 
 const PHASE_LABELS = {
     1: 'COLMAP',
@@ -117,8 +112,9 @@ export function initOutputsPage() {
 
             const displayName = escapeHtml(job.project_name || job.filename || job.job_id);
             const phases = Array.isArray(job.completed_phases) ? [...job.completed_phases].sort((a, b) => a - b) : [];
-            const fallbackThumb = PLACEHOLDER_THUMBS[idx % PLACEHOLDER_THUMBS.length];
-            const thumbSrc = job.thumbnail ? `${BACKEND}${job.thumbnail}` : fallbackThumb;
+            const mediaHtml = job.thumbnail
+                ? `<img src="${BACKEND}${job.thumbnail}" loading="lazy" alt="${displayName}" />`
+                : THUMB_PLACEHOLDER_HTML;
             const status = escapeHtml(job.status || 'done');
             const statusLabel = status === 'done' ? 'Completed' : status.charAt(0).toUpperCase() + status.slice(1);
 
@@ -132,7 +128,7 @@ export function initOutputsPage() {
 
             card.innerHTML = `
                 <div class="output-card-media">
-                    <img src="${thumbSrc}" loading="lazy" alt="${displayName}" />
+                    ${mediaHtml}
                     <span class="project-status status-${status} output-card-badge">${statusLabel}</span>
                 </div>
                 <div class="output-card-body">
@@ -159,8 +155,10 @@ export function initOutputsPage() {
             const img = card.querySelector('.output-card-media img');
             if (img) {
                 img.addEventListener('error', () => {
-                    if (img.src !== window.location.origin + fallbackThumb) {
-                        img.src = fallbackThumb;
+                    const media = card.querySelector('.output-card-media');
+                    if (media) {
+                        img.remove();
+                        media.insertAdjacentHTML('afterbegin', THUMB_PLACEHOLDER_HTML);
                     }
                 });
             }

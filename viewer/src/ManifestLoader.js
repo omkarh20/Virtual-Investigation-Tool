@@ -1,5 +1,8 @@
 // Manifest Loader - for now it will just return dummy data
 
+/**
+ * ManifestLoader.js — Fetches and parses vr-assets/manifest.json for segmented 3DGS scenes.
+ */
 export class ManifestLoader {
     static async load() {
         // Look for manifest in sessionStorage (stashed by router.js) or URL

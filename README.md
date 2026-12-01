@@ -1,60 +1,68 @@
-# Virtual Investigation Tool
+# VoteSplat (Virtual Investigation Tool)
 
-A professional-grade forensic analysis tool that combines 3D Gaussian Splatting (3DGS) with semantic segmentation to create interactive, digitized crime scenes.
-
-## Repository Structure
-
-* **`backend/`**: Python FastAPI server that runs COLMAP, 3DGS training, and segmentation.
-* **`frontend/`**: The customized SuperSplat 3D viewer and Pipeline UI (Git Submodule).
-* **`external/gaussian-splatting/`**: Official 3DGS training codebase (Git Submodule).
+A locally running browser-based research workstation for **3D Gaussian Splatting (3DGS) reconstruction**, **open-vocabulary 3D semantic segmentation** (multi-view projection & voting), and **interactive 3D/WebXR scene inspection**.
 
 ---
 
-## Installation Guide for Teammates
+## Key Capabilities
 
-### 1. Clone the Repository (Important!)
-Because this repository uses Git Submodules for the frontend and the 3DGS trainer, you **must** use the `--recursive` flag when cloning.
+- **5-Phase Modular Pipeline:**
+  1. **COLMAP Sparse** — Feature extraction, matching, and camera pose estimation from video or multi-view images.
+  2. **COLMAP Dense** *(Optional)* — Dense multi-view stereo reconstruction.
+  3. **3DGS Training** — Official 3D Gaussian Splatting training with optional **early stopping on loss stabilization** (`--early_stop`).
+  4. **Open-Vocabulary Segmentation** — Auto-discovery or Virtual Camera guided segmentation using **YOLOE / GroundingDINO + SAM HQ + MobileCLIP**, projected into 3D via multi-view voting.
+  5. **VR & Scene Export** — Per-segment PLY splitting, Poisson surface / convex hull collision meshing, PCA or manual alignment, and WebXR/Unity/Unreal asset export.
+- **3D Workstation Renderer:**
+  - Powered by **Three.js + SparkRenderer** and **cannon-es** physics.
+  - Semantic class hierarchy, visibility toggles, original vs. semantic label rendering, unified `Move / Rotate / Scale` gizmo (scene or individual objects), rectangular region deletion, global `Undo` (`Ctrl+Z`), and **WebXR** support (with HTTPS certs for Meta Quest).
 
+---
+
+## Repository Structure
+
+```text
+Virtual-Investigation-Tool/
+├── backend/                 # FastAPI server, job persistence, and pipeline runners
+│   ├── main.py              # REST + WebSocket API server (port 8000)
+│   ├── vr_exporter.py       # Segment splitting, mesh generation, manifest export
+│   └── runners/             # Modular COLMAP, 3DGS, segmentation, and export runners
+├── viewer/                  # Vite + Vanilla JS frontend & 3D workstation (port 5173)
+│   ├── index.html           # Multi-page workspace (Home, Jobs, Pipeline, Outputs, Renderer)
+│   └── src/                 # Page controllers, Three.js SceneBuilder, Physics, WebXR, VCam
+├── external/                # Official 3D Gaussian Splatting submodule
+├── docs/                    # Architecture and technical reference docs
+├── INSTALLATION.md          # Detailed environment and dependency setup
+└── setup_env.sh             # Environment bootstrap helper
+```
+
+---
+
+## Quick Start
+
+### 1. Clone (with submodules)
 ```bash
-git clone --recursive https://github.com/YOUR-USERNAME/Virtual-Investigation-Tool.git
+git clone --recursive https://github.com/omkarh20/Virtual-Investigation-Tool.git
 cd Virtual-Investigation-Tool
 ```
-*(If you already cloned it without the flag, run `git submodule update --init --recursive` to fetch the missing folders).*
 
-### 2. System Prerequisites
-You must have the following installed on your machine:
-* **Node.js** (v18 or higher recommended)
-* **Python** (3.10 or higher recommended)
-* **COLMAP**: Download the executable and add it to your system PATH.
-
-### 3. Frontend Setup
-The frontend is a specialized fork of SuperSplat.
-
+### 2. Start the Backend
+See [INSTALLATION.md](INSTALLATION.md) for full Python/CUDA/COLMAP setup.
 ```bash
-# Navigate to the frontend directory
-cd frontend
-
-# Install Node modules
-npm install
-
-# Start the development server
-npm run develop
-```
-*The app will automatically open in your browser at `http://localhost:3000/`.*
-
-### 4. Backend Setup
-The backend orchestrates the heavy processing.
-
-```bash
-# Open a new terminal and navigate to the root directory
-cd Virtual-Investigation-Tool
-
-# Create and activate a Python virtual environment
-python -m venv venv
-venv\Scripts\activate  # On Windows
-# source venv/bin/activate  # On Mac/Linux
-
-# Install backend dependencies
 cd backend
-# pip install -r requirements.txt (Will be added soon)
-```uvicorn main:app --reload --port 8000
+uvicorn main:app --reload --port 8000
+```
+
+### 3. Start the Frontend Viewer
+```bash
+cd viewer
+npm install
+npm run dev
+```
+Open `http://localhost:5173` in your browser. *(For **Meta Quest WebXR**, `viewer/server.cert` and `server.key` are used for HTTPS connections.)*
+
+---
+
+## Documentation
+
+- [Installation Guide](INSTALLATION.md) — Python, CUDA, COLMAP, model weights, and Node setup.
+- [System Architecture](docs/ARCHITECTURE.md) — Pipeline phases, FastAPI/WebSocket endpoints, and frontend module map.

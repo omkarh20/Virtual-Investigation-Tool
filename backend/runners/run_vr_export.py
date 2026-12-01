@@ -1,3 +1,5 @@
+"""Phase 5 runner: handles PCA/manual alignment and exports per-segment PLYs, collision meshes, and manifest.json."""
+
 import os
 import asyncio
 import json

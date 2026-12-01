@@ -1,3 +1,6 @@
+/**
+ * VRSessionManager.js — WebXR session lifecycle, Meta Quest controller input, and VR raycast/grabbing.
+ */
 import * as THREE from 'three';
 import { XRControllerModelFactory } from 'three/examples/jsm/webxr/XRControllerModelFactory.js';
 import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';

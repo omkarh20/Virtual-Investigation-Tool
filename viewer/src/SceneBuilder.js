@@ -1,3 +1,6 @@
+/**
+ * SceneBuilder.js — Loads 3DGS manifests/PLYs, manages semantic labels, selection, gizmos, and pipeline edits.
+ */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ManifestLoader } from './ManifestLoader.js';

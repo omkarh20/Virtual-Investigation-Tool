@@ -1,3 +1,5 @@
+"""align_utils.py — PCA-based scene orientation alignment and 4x4 transform matrix application for PLY files."""
+
 import numpy as np
 from plyfile import PlyData
 

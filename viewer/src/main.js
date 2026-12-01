@@ -1,3 +1,6 @@
+/**
+ * main.js — Application entry point: boots page controllers, router, and the Three.js/SparkRenderer workstation.
+ */
 import './style.css';
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
@@ -186,12 +189,6 @@ function initRenderer() {
                         }
                     });
                 }
-            }
-
-            // Toggle visibility of Custom Mesh Placer panel on the other side
-            const customMeshPanel = document.getElementById('custom-mesh-panel');
-            if (customMeshPanel) {
-                customMeshPanel.style.display = window.roomMeshVisible ? 'block' : 'none';
             }
         });
     }

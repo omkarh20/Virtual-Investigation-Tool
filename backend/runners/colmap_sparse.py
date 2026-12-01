@@ -1,3 +1,5 @@
+"""colmap_sparse.py — Phase 1 runner: COLMAP feature extraction, matching, and sparse SfM reconstruction."""
+
 import os
 import asyncio
 from typing import Callable, Awaitable

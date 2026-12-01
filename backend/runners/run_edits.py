@@ -1,3 +1,5 @@
+"""run_edits.py — Applies 4x4 alignment transforms and 2D frustum region deletions directly to 3DGS PLY files."""
+
 import numpy as np
 import json
 import os

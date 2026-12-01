@@ -1,3 +1,6 @@
+/**
+ * PhysicsManager.js — Manages cannon-es rigid-body physics for static room meshes and dynamic segmented objects.
+ */
 import * as CANNON from 'cannon-es';
 import * as THREE from 'three';
 
@@ -21,6 +24,11 @@ export class PhysicsManager {
         this.kinematicBodies = new Set(); // ids of bodies currently being dragged by user
     }
 
+    /**
+     * Create a Cannon-es rigid body from a Three.js hitbox mesh.
+     * Static background (isMovable=false) uses a hollow room box + Trimesh;
+     * movable objects use a Box + corner/center Sphere probes for Trimesh compatibility.
+     */
     createBodyFromMesh(id, mesh, isMovable) {
         if (!isMovable) {
             // FIX: Create a hollow room based on the bounding box of the background!
@@ -183,6 +191,7 @@ export class PhysicsManager {
         return body;
     }
 
+    /** Toggle a body between KINEMATIC (user dragging) and DYNAMIC (gravity active). */
     setKinematic(id, kinematic) {
         const body = this.bodies.get(id);
         if (!body) return;
@@ -209,42 +218,6 @@ export class PhysicsManager {
         body.quaternion.copy(quaternion);
     }
 
-    createCustomColliderBody(id, mesh) {
-        this.removeBody(id);
-        mesh.geometry.computeBoundingBox();
-        const bbox = mesh.geometry.boundingBox;
-        const size = new THREE.Vector3();
-        bbox.getSize(size);
-        const hx = Math.max((size.x * Math.abs(mesh.scale.x)) / 2, 0.02);
-        const hy = Math.max((size.y * Math.abs(mesh.scale.y)) / 2, 0.02);
-        const hz = Math.max((size.z * Math.abs(mesh.scale.z)) / 2, 0.02);
-
-        const body = new CANNON.Body({
-            mass: 0,
-            shape: new CANNON.Box(new CANNON.Vec3(hx, hy, hz)),
-            material: this.defaultMaterial,
-            position: new CANNON.Vec3(mesh.position.x, mesh.position.y, mesh.position.z),
-            quaternion: new CANNON.Quaternion(mesh.quaternion.x, mesh.quaternion.y, mesh.quaternion.z, mesh.quaternion.w),
-        });
-        this.world.addBody(body);
-        this.bodies.set(id, body);
-        return body;
-    }
-
-    syncCustomBody(id, mesh) {
-        if (!mesh || !this.bodies.has(id)) return;
-        this.createCustomColliderBody(id, mesh);
-    }
-
-    removeBody(id) {
-        const body = this.bodies.get(id);
-        if (body) {
-            this.world.removeBody(body);
-            this.bodies.delete(id);
-            this.kinematicBodies.delete(id);
-        }
-    }
-
     resetAll() {
         // Stop all momentum on reset
         for (const body of this.bodies.values()) {
@@ -253,6 +226,7 @@ export class PhysicsManager {
         }
     }
 
+    /** Step the Cannon-es world and sync dynamic body transforms back to Three.js hitboxes. */
     update(deltaTime, hitboxesMap) {
         // Fix Spiral of Death: Cap deltaTime to 50ms max.
         // Step at 1/90 to better sync with VR headset refresh rates (72Hz/90Hz).

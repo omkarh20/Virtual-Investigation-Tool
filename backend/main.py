@@ -1,3 +1,4 @@
+"""VoteSplat FastAPI backend: job management, 5-phase 3DGS/segmentation pipeline, and WebSocket progress."""
 import asyncio
 import os
 import shutil
@@ -954,16 +955,23 @@ async def health() -> JSONResponse:
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
 
 def _find_job_thumbnail_path(job_id: str) -> str | None:
-    """Return the first image path in the job's input directory, if any."""
+    """Return the first image path in the job's image, vcam, or input directories (including subfolders)."""
     candidates = [
+        os.path.join(JOBS_DIR, job_id, "images"),
+        os.path.join(JOBS_DIR, job_id, "images_normalized"),
         os.path.join(JOBS_DIR, job_id, "input", "images"),
         os.path.join(JOBS_DIR, job_id, "input"),
+        os.path.join(JOBS_DIR, job_id, "segmentation", "vcam_input", "images"),
+        os.path.join(JOBS_DIR, job_id, "segmentation", "vcam_input"),
     ]
     for folder in candidates:
-        if os.path.isdir(folder):
-            for fname in sorted(os.listdir(folder)):
+        if not os.path.isdir(folder):
+            continue
+        for root, dirs, files in os.walk(folder):
+            dirs.sort()
+            for fname in sorted(files):
                 if fname.lower().endswith(IMAGE_EXTENSIONS):
-                    fpath = os.path.join(folder, fname)
+                    fpath = os.path.join(root, fname)
                     if os.path.isfile(fpath):
                         return fpath
     return None

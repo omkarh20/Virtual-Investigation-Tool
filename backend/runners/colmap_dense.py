@@ -1,3 +1,5 @@
+"""colmap_dense.py — Optional Phase 2 runner: COLMAP dense image undistortion, patch-match stereo, and stereo fusion."""
+
 import os
 import asyncio
 from typing import Callable, Awaitable

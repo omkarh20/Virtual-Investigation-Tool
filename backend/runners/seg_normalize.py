@@ -1,3 +1,5 @@
+"""seg_normalize.py — Phase 4 sub-step: normalizes training images and camera intrinsics before mask generation."""
+
 import os
 import json
 import asyncio

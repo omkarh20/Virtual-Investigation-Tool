@@ -5,6 +5,9 @@
  * the camera to snap to wherever you click), this uses movementX/Y deltas
  * from pointer events, giving smooth and predictable orientation changes.
  */
+/**
+ * FPSControls.js — First-person fly/walk camera controls with optional room boundary collision.
+ */
 import * as THREE from 'three';
 
 export class FPSControls {

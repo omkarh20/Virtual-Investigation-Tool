@@ -1,3 +1,5 @@
+"""multi_class_carver_fixed.py — Multi-view 2D-to-3D projection voting and semantic label carving for 3DGS PLYs."""
+
 #!/usr/bin/env python3
 """
 Multi-Class Mask Reprojection (Ratio Voting + Conflict Resolution).

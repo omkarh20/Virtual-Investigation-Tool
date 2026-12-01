@@ -1,3 +1,5 @@
+"""mesh_utils.py — Open3D Poisson surface reconstruction and trimesh convex-hull collision mesh helpers."""
+
 import os
 import math
 import numpy as np

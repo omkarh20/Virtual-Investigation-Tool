@@ -25,6 +25,12 @@ env/
 # Node / Frontend
 frontend/node_modules/
 frontend/dist/
+viewer/node_modules/
+viewer/dist/
+backend/node_modules/
+
+# Logs
+*.log
 
 # OS Files
 .DS_Store

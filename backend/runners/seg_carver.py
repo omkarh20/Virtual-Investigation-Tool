@@ -1,3 +1,5 @@
+"""seg_carver.py — Phase 4 sub-step: projects 2D instance masks into 3D Gaussians via multi-view voting."""
+
 import os
 import json
 import asyncio

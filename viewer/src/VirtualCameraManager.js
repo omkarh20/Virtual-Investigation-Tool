@@ -1,3 +1,6 @@
+/**
+ * VirtualCameraManager.js — Interactive POI marker placement, frustum previews, and multi-view capture/segmentation.
+ */
 import * as THREE from 'three';
 import JSZip from 'jszip';
 

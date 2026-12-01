@@ -1,3 +1,5 @@
+"""normalize_images.py — Camera lookup and image resolution normalization helpers for segmentation."""
+
 #!/usr/bin/env python3
 import os
 import sys

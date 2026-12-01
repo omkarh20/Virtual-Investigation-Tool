@@ -11,12 +11,7 @@ import { router } from './router.js';
 
 const BACKEND = `http://${window.location.hostname}:8000`;
 
-const PLACEHOLDER_THUMBS = [
-    '/placeholders/teaser.png',
-    '/placeholders/vcam.png',
-    '/placeholders/projection.png',
-    '/placeholders/capture.png',
-];
+const THUMB_PLACEHOLDER_HTML = `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--text-muted);"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>`;
 
 const TRASH_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
 
@@ -136,14 +131,13 @@ export function initHomePage() {
                 const status = escapeHtml(job.status || 'uploaded');
                 const statusLabel = escapeHtml(formatStatusLabel(job.status));
                 const dateStr = escapeHtml(formatDate(job.updated_at));
-                const fallbackThumb = PLACEHOLDER_THUMBS[idx % PLACEHOLDER_THUMBS.length];
-                const thumbSrc = job.thumbnail ? `${BACKEND}${job.thumbnail}` : fallbackThumb;
+                const thumbHtml = job.thumbnail
+                    ? `<img class="job-thumb" src="${BACKEND}${job.thumbnail}" loading="lazy" alt="${displayName}" />`
+                    : THUMB_PLACEHOLDER_HTML;
 
                 tr.innerHTML = `
                     <td>
-                        <div class="job-thumb-wrap">
-                            <img class="job-thumb" src="${thumbSrc}" loading="lazy" alt="${displayName}" />
-                        </div>
+                        <div class="job-thumb-wrap">${thumbHtml}</div>
                     </td>
                     <td>
                         <div class="job-name">${displayName}</div>
@@ -162,9 +156,8 @@ export function initHomePage() {
                 const img = tr.querySelector('img.job-thumb');
                 if (img) {
                     img.addEventListener('error', () => {
-                        if (img.src !== window.location.origin + fallbackThumb) {
-                            img.src = fallbackThumb;
-                        }
+                        const wrap = tr.querySelector('.job-thumb-wrap');
+                        if (wrap) wrap.innerHTML = THUMB_PLACEHOLDER_HTML;
                     });
                 }
 

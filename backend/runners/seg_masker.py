@@ -1,3 +1,5 @@
+"""seg_masker.py — Phase 4 sub-step (Auto mode): generates 2D masks using YOLOE/GroundingDINO + SAM-HQ."""
+
 import os
 import sys
 import asyncio

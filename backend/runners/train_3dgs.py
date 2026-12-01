@@ -1,3 +1,5 @@
+"""train_3dgs.py — Phase 3 runner: launches official 3DGS train.py subprocess and streams progress/loss to WebSocket."""
+
 import os
 import shutil
 import asyncio

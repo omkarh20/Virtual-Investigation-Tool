@@ -1,3 +1,5 @@
+"""Phase 4 runner: orchestrates image normalization, 2D mask generation (auto or VCam), and 3DGS label carving."""
+
 import os
 import json
 import glob
