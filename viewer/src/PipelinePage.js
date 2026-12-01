@@ -438,6 +438,7 @@ export function initPipelinePage() {
             gs_max_resolution: parseInt(document.getElementById('cfg-gs-resolution')?.value || "0", 10),
             gs_sh_degree: parseInt(document.getElementById('cfg-gs-sh-degree')?.value || "3", 10),
             gs_white_background: document.getElementById('cfg-gs-white-bg')?.checked ?? false,
+            gs_early_stop: document.getElementById('cfg-gs-early-stop')?.checked ?? false,
             gs_save_iterations: document.getElementById('cfg-gs-save-iters')?.value || "",
             gs_check_iterations: document.getElementById('cfg-gs-check-iters')?.value || "",
             gs_start_checkpoint: document.getElementById('cfg-gs-start-checkpoint')?.value || "",
@@ -829,6 +830,8 @@ export function initPipelinePage() {
         if (sh !== null) cfg.gs_sh_degree = parseInt(sh, 10);
         const bg = val('cfg-gs-white-bg');
         if (bg !== null) cfg.gs_white_background = bg;
+        const earlyStop = val('cfg-gs-early-stop');
+        if (earlyStop !== null) cfg.gs_early_stop = earlyStop;
         const saveIters = val('cfg-gs-save-iters');
         if (saveIters !== null) cfg.gs_save_iterations = saveIters;
         const checkIters = val('cfg-gs-check-iters');

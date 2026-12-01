@@ -97,6 +97,7 @@ async def run_3dgs_training(job_id: str, job_dir: str, config: dict, push_ws: Ca
     resolution = str(config.get("gs_max_resolution", 0))
     sh_degree = str(config.get("gs_sh_degree", 3))
     white_bg = config.get("gs_white_background", False)
+    early_stop = config.get("gs_early_stop", False)
     save_iters_str = config.get("gs_save_iterations", "").strip()
     check_iters_str = config.get("gs_check_iterations", "").strip()
     start_checkpoint = config.get("gs_start_checkpoint", "").strip()
@@ -123,6 +124,8 @@ async def run_3dgs_training(job_id: str, job_dir: str, config: dict, push_ws: Ca
         cmd.extend(["-r", resolution])
     if white_bg:
         cmd.append("--white_background")
+    if early_stop:
+        cmd.append("--early_stop")
         
     if save_iters_str:
         save_list = [x for x in save_iters_str.replace(",", " ").split() if x]
