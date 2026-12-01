@@ -3,27 +3,38 @@
  *
  * Routes:
  *   #/               → Home page
- *   #/pipeline/:id   → Pipeline progress page
+ *   #/jobs           → Jobs management page
+ *   #/pipeline/:id   → Pipeline config & progress page
+ *   #/outputs        → Outputs browser & export page
+ *   #/settings       → Client-side preferences page
  *   #/renderer       → 3D Renderer (lazy-initialised on first visit)
- *
- * Backward compatibility:
- *   If the page URL has a real ?manifest= query param, we stash it in
- *   sessionStorage and redirect to #/renderer so the renderer can pick it up.
  */
 
 const pages = {
     home:     document.getElementById('page-home'),
+    jobs:     document.getElementById('page-jobs'),
     pipeline: document.getElementById('page-pipeline'),
+    outputs:  document.getElementById('page-outputs'),
+    settings: document.getElementById('page-settings'),
     renderer: document.getElementById('page-renderer'),
 };
 
 let rendererInitialised = false;
-let initRendererFn = null;   // set by main.js via router.onRendererNeeded()
+let initRendererFn = null;
 
 function showPage(name) {
     for (const [key, el] of Object.entries(pages)) {
         if (el) el.classList.toggle('active', key === name);
     }
+
+    // Update persistent sidebar active state
+    const navTarget = name === 'pipeline' ? 'jobs' : name;
+    document.querySelectorAll('.sidebar-link[data-route]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.route === navTarget);
+    });
+
+    // Give Renderer full viewport width by toggling body class
+    document.body.classList.toggle('in-renderer', name === 'renderer');
 }
 
 function navigate(hash) {
@@ -42,6 +53,27 @@ function handleRoute() {
         return;
     }
 
+    // ── Jobs page: #/jobs
+    if (hash.startsWith('#/jobs')) {
+        showPage('jobs');
+        window.dispatchEvent(new CustomEvent('route:jobs'));
+        return;
+    }
+
+    // ── Outputs page: #/outputs
+    if (hash.startsWith('#/outputs')) {
+        showPage('outputs');
+        window.dispatchEvent(new CustomEvent('route:outputs'));
+        return;
+    }
+
+    // ── Settings page: #/settings
+    if (hash.startsWith('#/settings')) {
+        showPage('settings');
+        window.dispatchEvent(new CustomEvent('route:settings'));
+        return;
+    }
+
     // ── Renderer page: #/renderer
     if (hash.startsWith('#/renderer')) {
         showPage('renderer');
@@ -49,7 +81,7 @@ function handleRoute() {
             rendererInitialised = true;
             initRendererFn();
         }
-    window.dispatchEvent(new CustomEvent('route:renderer', { detail: { hash } }));
+        window.dispatchEvent(new CustomEvent('route:renderer', { detail: { hash } }));
         return;
     }
 
@@ -58,32 +90,43 @@ function handleRoute() {
     window.dispatchEvent(new CustomEvent('route:home'));
 }
 
-// Public API
 export const router = {
     navigate,
 
     goHome()            { navigate('#/'); },
+    goJobs()            { navigate('#/jobs'); },
     goPipeline(jobId)   { navigate(`#/pipeline/${jobId}`); },
+    goOutputs()         { navigate('#/outputs'); },
+    goSettings()        { navigate('#/settings'); },
     goRenderer()        { navigate('#/renderer'); },
 
-    /** Call this from main.js, passing the function that boots Three.js. */
     onRendererNeeded(fn) { initRendererFn = fn; },
 
-    /** Bootstrap: handle initial URL and listen for hash changes. */
     init() {
         window.addEventListener('hashchange', handleRoute);
+
+        // Wire sidebar navigation buttons
+        document.querySelectorAll('.sidebar-link[data-route]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const route = btn.dataset.route;
+                if (route === 'home') this.goHome();
+                else if (route === 'renderer') this.goRenderer();
+                else if (route === 'jobs') this.goJobs();
+                else if (route === 'outputs') this.goOutputs();
+                else if (route === 'settings') this.goSettings();
+            });
+        });
 
         // Backward-compat: real ?manifest= query param → stash and go to renderer
         const params = new URLSearchParams(window.location.search);
         const manifest = params.get('manifest');
         if (manifest) {
             sessionStorage.setItem('vit_manifest_url', manifest);
-            // Clean the URL so the query string doesn't linger
             window.history.replaceState(null, '', window.location.pathname + '#/renderer');
             handleRoute();
             return;
         }
 
-        handleRoute();   // handle whatever hash is in the URL right now
+        handleRoute();
     },
 };

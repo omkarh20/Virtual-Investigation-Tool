@@ -108,6 +108,30 @@ export function initPipelinePage() {
     let selectedMode = 'video';
     let completedPhases = [];
 
+    let elapsedInterval = null;
+    let elapsedStartMs = null;
+    const elapsedEl = document.getElementById('pipeline-elapsed');
+
+    function startElapsedTimer() {
+        if (elapsedInterval) return;
+        elapsedStartMs = Date.now();
+        if (elapsedEl) elapsedEl.textContent = '00:00';
+        elapsedInterval = setInterval(() => {
+            if (!elapsedEl || !elapsedStartMs) return;
+            const secs = Math.floor((Date.now() - elapsedStartMs) / 1000);
+            const m = String(Math.floor(secs / 60)).padStart(2, '0');
+            const s = String(secs % 60).padStart(2, '0');
+            elapsedEl.textContent = `${m}:${s}`;
+        }, 1000);
+    }
+
+    function stopElapsedTimer() {
+        if (elapsedInterval) {
+            clearInterval(elapsedInterval);
+            elapsedInterval = null;
+        }
+    }
+
     // ── UI Modes (Full vs Advanced) ───────────────────────────────────────────
     if (modeFullBtn && modeAdvBtn) {
         modeFullBtn.addEventListener('click', () => setUIMode(false));
@@ -118,29 +142,21 @@ export function initPipelinePage() {
         isAdvancedMode = advanced;
         if (advanced) {
             modeAdvBtn.classList.add('active-mode');
-            modeAdvBtn.style.background = '#6366f1';
-            modeAdvBtn.style.color = '#fff';
             modeFullBtn.classList.remove('active-mode');
-            modeFullBtn.style.background = 'transparent';
-            modeFullBtn.style.color = '#9ca3af';
-            
+
             advancedConfig.style.display = 'block';
             runBtn.style.display = 'none';
             runAllBtn.style.display = 'none';
-            runSingleBtn.style.display = 'inline-block';
+            runSingleBtn.style.display = 'inline-flex';
             updateUploadHelperForPhase();
         } else {
             modeFullBtn.classList.add('active-mode');
-            modeFullBtn.style.background = '#6366f1';
-            modeFullBtn.style.color = '#fff';
             modeAdvBtn.classList.remove('active-mode');
-            modeAdvBtn.style.background = 'transparent';
-            modeAdvBtn.style.color = '#9ca3af';
 
             advancedConfig.style.display = 'none';
             if (cfgStartPhase) cfgStartPhase.value = "1";
-            runBtn.style.display = 'inline-block';
-            runAllBtn.style.display = 'inline-block';
+            runBtn.style.display = 'inline-flex';
+            runAllBtn.style.display = 'inline-flex';
             runSingleBtn.style.display = 'none';
             updateUploadHelperForPhase();
         }
@@ -614,6 +630,7 @@ export function initPipelinePage() {
             // Only hide phaseControl/show cancel if pipeline is actually running right now.
             // During historical replay of a completed job, don't flip these controls.
             if (!isAlreadyFinished) {
+                startElapsedTimer();
                 if (phaseControl) phaseControl.style.display = 'none';
                 if (cancelArea) cancelArea.style.display = 'block';
             }
@@ -631,6 +648,7 @@ export function initPipelinePage() {
                 sessionStorage.setItem('vit_manifest_url', `${BACKEND_URL}/jobs/${currentJobId}/vr-assets/manifest.json`);
             }
         } else if (msg.type === 'phase_paused') {
+            stopElapsedTimer();
             if (cancelArea) cancelArea.style.display = 'none';
             if (msg.next_phase === null) {
                 // Truly no next phase — pipeline will reach done on continue
@@ -667,6 +685,7 @@ export function initPipelinePage() {
                 }
             }
         } else if (msg.type === 'cancelled') {
+            stopElapsedTimer();
             markStep(msg.phase, 'error', 0);
             appendLog(`⚠ ${msg.label} cancelled. Partial output cleaned up.`, false, true);
             if (cancelArea) cancelArea.style.display = 'none';
@@ -677,6 +696,7 @@ export function initPipelinePage() {
             if (phaseControl) phaseControl.style.display = 'flex';
             fetchAndRenderTree();
         } else if (msg.type === 'failed') {
+            stopElapsedTimer();
             markStep(msg.phase, 'error', 0);
             appendLog(`❌ ${msg.label} failed. Partial output cleaned up.`, false, true);
             if (cancelArea) cancelArea.style.display = 'none';
@@ -908,12 +928,24 @@ export function initPipelinePage() {
     }
 
     // ── Step UI helpers ────────────────────────────────────────────────────────
+    function setRowIcon(row, state) {
+        const icon = row.querySelector('.step-icon');
+        if (!icon) return;
+        if (state === 'active') icon.textContent = '↻';
+        else if (state === 'done') icon.textContent = '✓';
+        else if (state === 'error') icon.textContent = '✕';
+        else icon.textContent = '•';
+    }
+
     function resetSteps() {
         if (phaseSummary) phaseSummary.innerHTML = '';
+        stopElapsedTimer();
+        if (elapsedEl) elapsedEl.textContent = '00:00';
         STEPS.forEach(s => {
             const row = document.getElementById(`step-row-${s.id}`);
             if (!row) return;
             row.className = s.optional ? 'step-row step-optional' : 'step-row';
+            setRowIcon(row, 'pending');
             const bar = row.querySelector('.step-bar-fill');
             const status = row.querySelector('.step-status');
             if (bar) bar.style.width = '0%';
@@ -927,6 +959,7 @@ export function initPipelinePage() {
             // If the step is displayed and not done, mark it done.
             if (prev && prev.style.display !== 'none' && !prev.classList.contains('done')) {
                 prev.className = 'step-row done';
+                setRowIcon(prev, 'done');
                 const bar = prev.querySelector('.step-bar-fill');
                 const status = prev.querySelector('.step-status');
                 if (bar) bar.style.width = '100%';
@@ -937,24 +970,36 @@ export function initPipelinePage() {
         const row = document.getElementById(`step-row-${stepNum}`);
         if (!row) return;
         row.className = `step-row ${state}`;
+        setRowIcon(row, state);
         const bar = row.querySelector('.step-bar-fill');
         const status = row.querySelector('.step-status');
         if (bar) bar.style.width = `${pct}%`;
-        if (status) status.textContent = state === 'active' ? 'Running…' : 'Done';
+        if (status) {
+            if (state === 'active') status.textContent = `${Math.round(pct)}%`;
+            else if (state === 'error') status.textContent = 'Failed';
+            else status.textContent = 'Done';
+        }
     }
 
     function updateStepProgress(stepNum, pct) {
         const row = document.getElementById(`step-row-${stepNum}`);
         if (!row) return;
+        const clamped = Math.max(0, Math.min(100, pct));
         const bar = row.querySelector('.step-bar-fill');
-        if (bar) bar.style.width = `${Math.max(0, pct)}%`;
+        const status = row.querySelector('.step-status');
+        if (bar) bar.style.width = `${clamped}%`;
+        if (status && row.classList.contains('active')) {
+            status.textContent = `${Math.round(clamped)}%`;
+        }
     }
 
     function markAllDone() {
+        stopElapsedTimer();
         STEPS.forEach(s => {
             const row = document.getElementById(`step-row-${s.id}`);
             if (!row || row.style.display === 'none') return;
             row.className = 'step-row done';
+            setRowIcon(row, 'done');
             const bar = row.querySelector('.step-bar-fill');
             const status = row.querySelector('.step-status');
             if (bar) bar.style.width = '100%';

@@ -209,6 +209,42 @@ export class PhysicsManager {
         body.quaternion.copy(quaternion);
     }
 
+    createCustomColliderBody(id, mesh) {
+        this.removeBody(id);
+        mesh.geometry.computeBoundingBox();
+        const bbox = mesh.geometry.boundingBox;
+        const size = new THREE.Vector3();
+        bbox.getSize(size);
+        const hx = Math.max((size.x * Math.abs(mesh.scale.x)) / 2, 0.02);
+        const hy = Math.max((size.y * Math.abs(mesh.scale.y)) / 2, 0.02);
+        const hz = Math.max((size.z * Math.abs(mesh.scale.z)) / 2, 0.02);
+
+        const body = new CANNON.Body({
+            mass: 0,
+            shape: new CANNON.Box(new CANNON.Vec3(hx, hy, hz)),
+            material: this.defaultMaterial,
+            position: new CANNON.Vec3(mesh.position.x, mesh.position.y, mesh.position.z),
+            quaternion: new CANNON.Quaternion(mesh.quaternion.x, mesh.quaternion.y, mesh.quaternion.z, mesh.quaternion.w),
+        });
+        this.world.addBody(body);
+        this.bodies.set(id, body);
+        return body;
+    }
+
+    syncCustomBody(id, mesh) {
+        if (!mesh || !this.bodies.has(id)) return;
+        this.createCustomColliderBody(id, mesh);
+    }
+
+    removeBody(id) {
+        const body = this.bodies.get(id);
+        if (body) {
+            this.world.removeBody(body);
+            this.bodies.delete(id);
+            this.kinematicBodies.delete(id);
+        }
+    }
+
     resetAll() {
         // Stop all momentum on reset
         for (const body of this.bodies.values()) {

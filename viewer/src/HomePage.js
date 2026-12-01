@@ -1,35 +1,36 @@
 /**
  * HomePage.js
  *
- * Handles the Home / Dashboard page logic:
- *   - "Start New Job" card → Navigates to pipeline with 'new' job_id
- *   - "Open Renderer" card → Navigates to 3D Renderer
- *   - "Job List" card → Scrolls smoothly to Recent Jobs
- *   - "Recent Jobs" table → Wired to GET /jobs with thumbnails, metadata, and delete
+ * VoteSplat Home Workspace:
+ *   - 3 Primary Action Cards (Open Renderer, Job List, Start New Job)
+ *   - Recent Jobs table (4–5 most recent real jobs from GET /jobs)
+ *   - Local System Status bar (real data from GET /health and GET /jobs)
  */
 
 import { router } from './router.js';
 
-const host = window.location.hostname === 'localhost' ? '127.0.0.1' : window.location.hostname;
-const BACKEND = `http://${host}:8000`;
+const BACKEND = `http://${window.location.hostname}:8000`;
 
-const THUMB_PLACEHOLDER_SVG = `<span class="job-thumb-placeholder" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></span>`;
+const PLACEHOLDER_THUMBS = [
+    '/placeholders/teaser.png',
+    '/placeholders/vcam.png',
+    '/placeholders/projection.png',
+    '/placeholders/capture.png',
+];
 
 const TRASH_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
 
-function formatPipelineSummary(completedPhases = []) {
+function inferPipelineType(completedPhases = []) {
     if (!Array.isArray(completedPhases) || completedPhases.length === 0) {
-        return 'Not started';
+        return 'Reconstruction';
     }
-    const maxPhase = Math.max(...completedPhases);
-    const labels = {
-        1: 'COLMAP',
-        2: 'Dense',
-        3: '3DGS',
-        4: 'Segmented',
-        5: 'VR Exported',
-    };
-    return `${completedPhases.length} phase${completedPhases.length > 1 ? 's' : ''} · ${labels[maxPhase] || `Phase ${maxPhase}`}`;
+    const hasRecon = completedPhases.some(p => p <= 3);
+    const hasSeg = completedPhases.includes(4);
+    const hasVr = completedPhases.includes(5);
+    if (hasRecon && hasSeg) return 'Reconstruction + Seg';
+    if (hasSeg && !hasRecon) return 'Segmentation';
+    if (hasVr && !hasSeg) return 'VR Export';
+    return 'Reconstruction';
 }
 
 function formatDate(isoStr) {
@@ -40,6 +41,12 @@ function formatDate(isoStr) {
         ', ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
 
+function formatStatusLabel(status) {
+    if (status === 'done') return 'Completed';
+    if (!status) return 'Uploaded';
+    return status.charAt(0).toUpperCase() + status.slice(1);
+}
+
 function escapeHtml(str) {
     const div = document.createElement('div');
     div.textContent = str ?? '';
@@ -47,76 +54,38 @@ function escapeHtml(str) {
 }
 
 export function initHomePage() {
-    const newBtn          = document.getElementById('home-new-btn');
-    const skipBtn         = document.getElementById('home-skip-btn');
-    const jobsBtn         = document.getElementById('home-jobs-btn');
-    const refreshBtn      = document.getElementById('home-refresh-btn');
-    const projectsList    = document.getElementById('home-projects-list');
-    const projectsSection = document.getElementById('home-projects-section');
+    const newBtn        = document.getElementById('home-new-btn');
+    const skipBtn       = document.getElementById('home-skip-btn');
+    const jobsBtn       = document.getElementById('home-jobs-btn');
+    const viewAllBtn    = document.getElementById('home-view-all-btn');
+    const refreshBtn    = document.getElementById('home-refresh-btn');
+    const projectsList  = document.getElementById('home-projects-list');
 
-    const inputPly      = document.getElementById('home-input-ply');
-    const uploadStatus  = document.getElementById('home-upload-status');
+    const backendDot    = document.getElementById('sys-backend-dot');
+    const backendText   = document.getElementById('sys-backend-text');
+    const activeJobsEl  = document.getElementById('sys-active-jobs');
+    const totalJobsEl   = document.getElementById('sys-total-jobs');
 
-    if (newBtn) {
-        newBtn.addEventListener('click', () => router.goPipeline('new'));
+    if (newBtn)     newBtn.addEventListener('click', () => router.goPipeline('new'));
+    if (skipBtn)    skipBtn.addEventListener('click', () => router.goRenderer());
+    if (jobsBtn)    jobsBtn.addEventListener('click', () => router.goJobs());
+    if (viewAllBtn) viewAllBtn.addEventListener('click', () => router.goJobs());
+    if (refreshBtn) refreshBtn.addEventListener('click', () => refreshHome());
+
+    async function checkSystemHealth() {
+        try {
+            const res = await fetch(`${BACKEND}/health`);
+            if (!res.ok) throw new Error('offline');
+            const data = await res.json();
+            if (backendDot) backendDot.className = 'status-dot online';
+            if (backendText) backendText.textContent = `Connected (${data.version || 'v0.1'})`;
+        } catch {
+            if (backendDot) backendDot.className = 'status-dot offline';
+            if (backendText) backendText.textContent = 'Disconnected';
+        }
     }
 
-    if (skipBtn) {
-        skipBtn.addEventListener('click', () => router.goRenderer());
-    }
-
-    if (inputPly) {
-        inputPly.addEventListener('change', async (e) => {
-            const file = e.target.files[0];
-            if (!file) return;
-            if (!file.name.endsWith('.ply')) {
-                alert('Only .ply files are supported!');
-                return;
-            }
-
-            if (uploadStatus) {
-                uploadStatus.innerText = `Uploading ${file.name}...`;
-                uploadStatus.style.color = '#cbd5e1';
-            }
-
-            const formData = new FormData();
-            formData.append('file', file);
-
-            try {
-                const res = await fetch(`${BACKEND}/mesh-ply`, {
-                    method: 'POST',
-                    body: formData
-                });
-                if (!res.ok) {
-                    throw new Error('Upload failed');
-                }
-                const data = await res.json();
-                if (data.job_id) {
-                    if (uploadStatus) uploadStatus.innerText = '';
-                    router.goPipeline(data.job_id);
-                } else {
-                    throw new Error('No job ID returned');
-                }
-            } catch (err) {
-                console.error(err);
-                if (uploadStatus) {
-                    uploadStatus.innerText = `Upload failed: ${err.message}`;
-                    uploadStatus.style.color = '#f87171';
-                }
-            }
-        });
-    }
-
-    if (jobsBtn && projectsSection) {
-        jobsBtn.addEventListener('click', () => {
-            projectsSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        });
-    }
-    if (refreshBtn) {
-        refreshBtn.addEventListener('click', () => loadProjects());
-    }
-
-    async function loadProjects() {
+    async function loadRecentJobs() {
         if (!projectsList) return;
         projectsList.innerHTML = '<p class="projects-empty">Loading jobs...</p>';
 
@@ -125,12 +94,15 @@ export function initHomePage() {
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const jobs = await res.json();
 
+            const activeCount = jobs.filter(j => j.status === 'running').length;
+            if (activeJobsEl) activeJobsEl.textContent = String(activeCount);
+            if (totalJobsEl)  totalJobsEl.textContent = String(jobs.length);
+
             if (!jobs.length) {
                 projectsList.innerHTML = '<p class="projects-empty">No saved jobs yet. Click "Start New Job" to begin.</p>';
                 return;
             }
 
-            // Sort most recently updated first when timestamps exist
             jobs.sort((a, b) => {
                 if (!a.updated_at && !b.updated_at) return 0;
                 if (!a.updated_at) return 1;
@@ -138,79 +110,95 @@ export function initHomePage() {
                 return new Date(b.updated_at) - new Date(a.updated_at);
             });
 
-            const table = document.createElement('div');
+            const recent = jobs.slice(0, 5);
+            const table = document.createElement('table');
             table.className = 'jobs-table';
             table.innerHTML = `
-                <div class="jobs-table-head">
-                    <span></span>
-                    <span>Project</span>
-                    <span>Status</span>
-                    <span class="col-date">Updated</span>
-                    <span></span>
-                </div>
+                <thead>
+                    <tr>
+                        <th>Scene</th>
+                        <th>Job Name</th>
+                        <th>Pipeline</th>
+                        <th>Status</th>
+                        <th>Last Updated</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
             `;
 
-            jobs.forEach(job => {
-                const row = document.createElement('div');
-                row.className = 'job-row';
+            const tbody = table.querySelector('tbody');
+            recent.forEach((job, idx) => {
+                const tr = document.createElement('tr');
                 const displayName = escapeHtml(job.project_name || job.filename || job.job_id);
-                const summary = escapeHtml(formatPipelineSummary(job.completed_phases));
+                const shortId = escapeHtml(job.job_id.slice(0, 8));
+                const pipelineType = escapeHtml(inferPipelineType(job.completed_phases));
                 const status = escapeHtml(job.status || 'uploaded');
+                const statusLabel = escapeHtml(formatStatusLabel(job.status));
                 const dateStr = escapeHtml(formatDate(job.updated_at));
-                const thumbHtml = job.thumbnail
-                    ? `<img class="job-thumb" src="${BACKEND}${job.thumbnail}" loading="lazy" alt="" />`
-                    : THUMB_PLACEHOLDER_SVG;
+                const fallbackThumb = PLACEHOLDER_THUMBS[idx % PLACEHOLDER_THUMBS.length];
+                const thumbSrc = job.thumbnail ? `${BACKEND}${job.thumbnail}` : fallbackThumb;
 
-                row.innerHTML = `
-                    <div class="job-thumb-wrap">${thumbHtml}</div>
-                    <div class="job-info">
+                tr.innerHTML = `
+                    <td>
+                        <div class="job-thumb-wrap">
+                            <img class="job-thumb" src="${thumbSrc}" loading="lazy" alt="${displayName}" />
+                        </div>
+                    </td>
+                    <td>
                         <div class="job-name">${displayName}</div>
-                        <div class="job-meta">${summary}</div>
-                    </div>
-                    <span class="project-status status-${status}">${status}</span>
-                    <span class="job-date">${dateStr}</span>
-                    <button class="delete-job-btn" title="Delete Project" aria-label="Delete ${displayName}">
-                        ${TRASH_SVG}
-                    </button>
+                        <div class="job-sub">${shortId}</div>
+                    </td>
+                    <td>${pipelineType}</td>
+                    <td><span class="project-status status-${status}">${statusLabel}</span></td>
+                    <td class="job-date">${dateStr}</td>
+                    <td style="text-align:right;">
+                        <button class="delete-job-btn" title="Delete Job" aria-label="Delete ${displayName}">
+                            ${TRASH_SVG}
+                        </button>
+                    </td>
                 `;
 
-                const img = row.querySelector('img.job-thumb');
+                const img = tr.querySelector('img.job-thumb');
                 if (img) {
                     img.addEventListener('error', () => {
-                        const wrap = row.querySelector('.job-thumb-wrap');
-                        if (wrap) wrap.innerHTML = THUMB_PLACEHOLDER_SVG;
+                        if (img.src !== window.location.origin + fallbackThumb) {
+                            img.src = fallbackThumb;
+                        }
                     });
                 }
 
-                const delBtn = row.querySelector('.delete-job-btn');
+                const delBtn = tr.querySelector('.delete-job-btn');
                 delBtn.addEventListener('click', async (e) => {
                     e.stopPropagation();
                     const label = job.project_name || job.filename || job.job_id;
-                    if (!confirm(`Are you sure you want to delete "${label}"? This cannot be undone.`)) return;
+                    if (!confirm(`Delete "${label}"? This cannot be undone.`)) return;
                     try {
                         const delRes = await fetch(`${BACKEND}/jobs/${job.job_id}`, { method: 'DELETE' });
-                        if (delRes.ok) {
-                            loadProjects();
-                        }
+                        if (delRes.ok) refreshHome();
                     } catch (err) {
                         console.error('Failed to delete', err);
                     }
                 });
 
-                row.addEventListener('click', () => {
-                    router.goPipeline(job.job_id);
-                });
-
-                table.appendChild(row);
+                tr.addEventListener('click', () => router.goPipeline(job.job_id));
+                tbody.appendChild(tr);
             });
 
             projectsList.innerHTML = '';
             projectsList.appendChild(table);
         } catch {
-            projectsList.innerHTML = '<p class="projects-empty">Could not load projects (is the backend running?).</p>';
+            if (activeJobsEl) activeJobsEl.textContent = '—';
+            if (totalJobsEl)  totalJobsEl.textContent = '—';
+            projectsList.innerHTML = '<p class="projects-empty">Could not load jobs (is the backend running?).</p>';
         }
     }
 
-    window.addEventListener('route:home', () => loadProjects());
-    loadProjects();
+    function refreshHome() {
+        checkSystemHealth();
+        loadRecentJobs();
+    }
+
+    window.addEventListener('route:home', () => refreshHome());
+    refreshHome();
 }

@@ -1009,7 +1009,6 @@ async def get_job_thumbnail(job_id: str) -> Response:
             )
     except Exception as e:
         return JSONResponse({"error": f"Thumbnail error: {e}"}, status_code=500)
->>>>>>> segmentation2
 
 @app.delete("/jobs/{job_id}")
 async def delete_job(job_id: str) -> JSONResponse:

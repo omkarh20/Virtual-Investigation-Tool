@@ -12,10 +12,14 @@ import { VirtualCameraManager } from './VirtualCameraManager.js';
 import { FPSControls } from './FPSControls.js';
 import { router } from './router.js';
 import { initHomePage } from './HomePage.js';
+import { initJobsPage } from './JobsPage.js';
+import { initOutputsPage } from './OutputsPage.js';
 import { initPipelinePage } from './PipelinePage.js';
 
 // ── Page controllers (always initialised — they attach listeners, not DOM) ──
 initHomePage();
+initJobsPage();
+initOutputsPage();
 initPipelinePage();
 
 // ── Nav buttons ──────────────────────────────────────────────────────────────
@@ -32,7 +36,7 @@ function initRenderer() {
 
     // 1. Scene, Camera, Renderer
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0f172a);
+    scene.background = new THREE.Color(0x0b1215);
 
     const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.2, 1000);
     camera.position.set(0, 1.5, 3);
@@ -68,6 +72,19 @@ function initRenderer() {
     fpsControls.enabled = false; // start with orbit active
 
     let activeControls = orbitControls;
+
+  const rendererHomeBtn = document.getElementById('renderer-home-btn');
+  if (rendererHomeBtn) {
+    rendererHomeBtn.addEventListener('click', () => router.goHome());
+  }
+
+  const togglePanelsBtn = document.getElementById('toggle-panels-btn');
+  const rendererPageEl = document.getElementById('page-renderer');
+  if (togglePanelsBtn && rendererPageEl) {
+    togglePanelsBtn.addEventListener('click', () => {
+      rendererPageEl.classList.toggle('panels-hidden');
+    });
+  }
 
   const orbitBtn = document.getElementById('toggle-camera-btn');
   const flyBtn = document.getElementById('toggle-fly-camera-btn');
@@ -420,6 +437,41 @@ function initRenderer() {
     // 7. Scene Builder & Physics
     const physicsManager = new PhysicsManager();
     const sceneBuilder = new SceneBuilder(scene, camera, transformControls, disableControls, enableControls, physicsManager);
+
+    // 7.5 Global Renderer Undo Stack
+    window.rendererUndoStack = [];
+    const undoRendererBtn = document.getElementById('renderer-undo-btn');
+    function updateUndoButtonState() {
+        if (!undoRendererBtn) return;
+        const count = window.rendererUndoStack.length;
+        undoRendererBtn.disabled = count === 0;
+        undoRendererBtn.title = count > 0
+            ? `Undo: ${window.rendererUndoStack[count - 1].label} (Ctrl+Z)`
+            : 'Nothing to undo (Ctrl+Z)';
+    }
+    window.pushRendererUndo = (action) => {
+        window.rendererUndoStack.push(action);
+        if (window.rendererUndoStack.length > 50) window.rendererUndoStack.shift();
+        updateUndoButtonState();
+    };
+    window.performRendererUndo = () => {
+        const action = window.rendererUndoStack.pop();
+        if (action && typeof action.undo === 'function') {
+            action.undo();
+        }
+        updateUndoButtonState();
+    };
+    if (undoRendererBtn) {
+        undoRendererBtn.addEventListener('click', () => window.performRendererUndo());
+    }
+    window.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+            if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+            if (!document.getElementById('page-renderer')?.classList.contains('active')) return;
+            e.preventDefault();
+            window.performRendererUndo();
+        }
+    });
     
   window.addEventListener('route:renderer', (e) => {
     const segMatch = e.detail.hash ? e.detail.hash.match(/\?seg=([^&]+)/) : null;
@@ -467,9 +519,6 @@ function initRenderer() {
     }
   };
 
-    // 8. Virtual Camera Manager
-    sceneBuilder.setVirtualCameraManager(vcManager);
-
     // 8.1 Setup Scene Alignment Rotations
     const rotations = [
         { id: 'rot-x-plus', axis: 'x', angle: Math.PI / 2 },
@@ -483,7 +532,19 @@ function initRenderer() {
         const btn = document.getElementById(r.id);
         if (btn) {
             btn.addEventListener('click', () => {
+                const splat = Array.from(sceneBuilder.segments.values())[0];
+                const beforePos = splat ? splat.position.clone() : null;
+                const beforeQuat = splat ? splat.quaternion.clone() : null;
                 sceneBuilder.rotateScene(r.axis, r.angle);
+                if (splat && beforePos && beforeQuat) {
+                    window.pushRendererUndo({
+                        label: `Rotate ${r.axis.toUpperCase()}`,
+                        undo: () => {
+                            splat.position.copy(beforePos);
+                            splat.quaternion.copy(beforeQuat);
+                        }
+                    });
+                }
             });
         }
     });
@@ -544,6 +605,15 @@ function initRenderer() {
     }
     // 8. Virtual Camera Manager
     const vcManager = new VirtualCameraManager(scene, camera, renderer, transformControls, orbitControls, gridHelper);
+    sceneBuilder.setVirtualCameraManager(vcManager);
+
+    const vcCloseBtn = document.getElementById('vc-close-btn');
+    if (vcCloseBtn) {
+        vcCloseBtn.addEventListener('click', () => {
+            const toggleVcBtn = document.getElementById('toggle-vc-btn');
+            if (toggleVcBtn) toggleVcBtn.click();
+        });
+    }
 
     // View Helper Gizmo
     const viewHelper = new ViewHelper(camera, renderer.domElement);
@@ -621,9 +691,10 @@ function initRenderer() {
             // Force orbit controls if fly controls were active
             if (fpsControls.enabled) {
                 fpsControls.enabled = false;
+                orbitControls.enabled = true;
                 activeControls = orbitControls;
-                const toggleBtn = document.getElementById('toggle-camera-btn');
-                if (toggleBtn) toggleBtn.innerText = 'Camera: Orbit';
+                if (orbitBtn) orbitBtn.classList.add('active');
+                if (flyBtn) flyBtn.classList.remove('active');
             }
         }
     });
@@ -820,345 +891,6 @@ function initRenderer() {
     }
 
     renderer.setAnimationLoop(animate);
-
-    // ── Custom Collider Placement System ─────────────────────────────────────
-    const customMeshList = document.getElementById('custom-mesh-list');
-    const toggleCustomMeshVis = document.getElementById('toggle-custom-mesh-visibility');
-    
-    let customColliderCount = 0;
-    let selectedCustomMesh = null;
-    let customCollidersVisible = true;
-    let pendingPlacementType = null;
-
-    const transBtn = document.getElementById('custom-mesh-translate');
-    const rotBtn = document.getElementById('custom-mesh-rotate');
-    const scaleBtn = document.getElementById('custom-mesh-scale');
-
-    if (transBtn) transBtn.addEventListener('click', () => {
-        transformControls.setMode('translate');
-        transBtn.style.backgroundColor = '#2563eb';
-        if (rotBtn) rotBtn.style.backgroundColor = '';
-        if (scaleBtn) scaleBtn.style.backgroundColor = '';
-    });
-    if (rotBtn) rotBtn.addEventListener('click', () => {
-        transformControls.setMode('rotate');
-        rotBtn.style.backgroundColor = '#2563eb';
-        if (transBtn) transBtn.style.backgroundColor = '';
-        if (scaleBtn) scaleBtn.style.backgroundColor = '';
-    });
-    if (scaleBtn) scaleBtn.addEventListener('click', () => {
-        transformControls.setMode('scale');
-        scaleBtn.style.backgroundColor = '#2563eb';
-        if (transBtn) transBtn.style.backgroundColor = '';
-        if (rotBtn) rotBtn.style.backgroundColor = '';
-    });
-
-    // Handle scene click to place the pending collider
-    window.addEventListener('click', (event) => {
-        if (!pendingPlacementType) return;
-        
-        // Ignore clicks on UI elements
-        if (event.target.closest('#ui-overlay') || event.target.closest('#custom-mesh-panel') || event.target.tagName === 'BUTTON' || event.target.tagName === 'INPUT') {
-            return;
-        }
-
-        const rect = renderer.domElement.getBoundingClientRect();
-        const mouseX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-        const mouseY = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-
-        const raycaster = new THREE.Raycaster();
-        raycaster.setFromCamera(new THREE.Vector2(mouseX, mouseY), camera);
-
-        // Intersect with room mesh / static geometry to find placement point
-        const staticHitboxes = Array.from(sceneBuilder.hitboxes.values()).filter(h => !h.userData.isCustom);
-        const intersects = raycaster.intersectObjects(staticHitboxes, true);
-        
-        const spawnPos = new THREE.Vector3();
-        const spawnQuat = new THREE.Quaternion().copy(camera.quaternion);
-
-        if (intersects.length > 0) {
-            spawnPos.copy(intersects[0].point);
-            if (intersects[0].face && intersects[0].face.normal) {
-                const normal = intersects[0].face.normal.clone().applyQuaternion(intersects[0].object.quaternion);
-                spawnQuat.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
-            }
-        } else {
-            // Fallback: 1.5m in front of camera
-            const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-            spawnPos.copy(camera.position).add(dir.multiplyScalar(1.5));
-        }
-
-        const type = pendingPlacementType;
-        pendingPlacementType = null;
-        document.body.style.cursor = 'default';
-
-        event.stopPropagation();
-        event.preventDefault();
-
-        spawnCustomColliderAt(type, spawnPos, spawnQuat);
-    }, true);
-
-    function spawnCustomColliderAt(type, position, quaternion) {
-        customColliderCount++;
-        const id = `custom_${type}_${customColliderCount}`;
-        
-        let geometry;
-        let label;
-        if (type === 'wall') {
-            geometry = new THREE.BoxGeometry(2.0, 2.5, 0.1);
-            label = `Wall ${customColliderCount}`;
-        } else if (type === 'circle') {
-            geometry = new THREE.CylinderGeometry(1.0, 1.0, 0.1, 32);
-            label = `Circle ${customColliderCount}`;
-        } else if (type === 'box') {
-            geometry = new THREE.BoxGeometry(1.0, 1.0, 1.0);
-            label = `Box ${customColliderCount}`;
-        } else if (type === 'oval') {
-            geometry = new THREE.SphereGeometry(0.7, 32, 16);
-            label = `Oval ${customColliderCount}`;
-        }
-        
-        const material = new THREE.MeshBasicMaterial({
-            color: 0xeab308, 
-            transparent: true,
-            opacity: customCollidersVisible ? 0.35 : 0.0,
-            wireframe: false,
-            side: THREE.DoubleSide
-        });
-        
-        const mesh = new THREE.Mesh(geometry, material);
-        mesh.position.copy(position);
-        mesh.quaternion.copy(quaternion);
-        
-        mesh.userData = {
-            id: id,
-            label: label,
-            movable: true,
-            isCustom: true
-        };
-        
-        const edges = new THREE.EdgesGeometry(geometry);
-        const lineMat = new THREE.LineBasicMaterial({ color: 0xeab308, opacity: 0.8, transparent: true, visible: customCollidersVisible });
-        const line = new THREE.LineSegments(edges, lineMat);
-        mesh.add(line);
-        mesh.userData.edgeHelper = line;
-        
-        scene.add(mesh);
-        sceneBuilder.hitboxes.set(id, mesh);
-        
-        sceneBuilder.originalPositions.set(id, {
-            hitbox: mesh.position.clone(),
-            splat: new THREE.Vector3(),
-            hitboxQuat: mesh.quaternion.clone(),
-            splatQuat: new THREE.Quaternion()
-        });
-
-        selectCustomCollider(mesh);
-        updateCustomColliderList();
-    }
-
-    function selectCustomCollider(mesh) {
-        selectedCustomMesh = mesh;
-        transformControls.detach();
-        transformControls.attach(mesh);
-        
-        // Show crop action buttons if the selected mesh is a box
-        const cropActions = document.getElementById('crop-actions');
-        if (cropActions) {
-            cropActions.style.display = mesh.userData.label.toLowerCase().includes('box') ? 'block' : 'none';
-        }
-        
-        updateCustomColliderList();
-    }
-
-    function deleteCustomCollider(id) {
-        const mesh = sceneBuilder.hitboxes.get(id);
-        if (!mesh) return;
-        
-        if (transformControls.object === mesh) {
-            transformControls.detach();
-        }
-        
-        scene.remove(mesh);
-        if (mesh.geometry) mesh.geometry.dispose();
-        if (mesh.material) mesh.material.dispose();
-        if (mesh.userData.edgeHelper) {
-            mesh.userData.edgeHelper.geometry.dispose();
-            mesh.userData.edgeHelper.material.dispose();
-        }
-        
-        sceneBuilder.hitboxes.delete(id);
-        sceneBuilder.originalPositions.delete(id);
-        
-        if (selectedCustomMesh === mesh) {
-            selectedCustomMesh = null;
-            const cropActions = document.getElementById('crop-actions');
-            if (cropActions) cropActions.style.display = 'none';
-        }
-        updateCustomColliderList();
-    }
-
-    function updateCustomColliderList() {
-        if (!customMeshList) return;
-        
-        if (pendingPlacementType) {
-            customMeshList.innerHTML = `<p style="font-size: 0.8rem; color: #eab308; text-align: center; margin: 8px 0; font-weight: 500;">🎯 Click in the scene to place the ${pendingPlacementType}...</p>`;
-            return;
-        }
-
-        const items = Array.from(sceneBuilder.hitboxes.values()).filter(h => h.userData.isCustom);
-        
-        if (items.length === 0) {
-            customMeshList.innerHTML = '<p style="font-size: 0.8rem; color: #9ca3af; text-align: center; margin: 5px 0;">No custom colliders added.</p>';
-            return;
-        }
-        
-        customMeshList.innerHTML = '';
-        items.forEach(mesh => {
-            const isSelected = selectedCustomMesh === mesh;
-            const item = document.createElement('div');
-            item.style.cssText = `display: flex; align-items: center; margin-bottom: 6px; padding: 4px 8px; border-radius: 4px; background: ${isSelected ? 'rgba(37,99,235,0.2)' : 'rgba(255,255,255,0.05)'}; border: 1px solid ${isSelected ? '#2563eb' : 'transparent'};`;
-            item.innerHTML = `
-                <span style="font-size: 0.85rem; color: white; cursor: pointer; flex: 1;">${mesh.userData.label}</span>
-                <button class="edit-btn" style="background: none; border: none; color: #60a5fa; cursor: pointer; padding: 2px 6px; font-size: 0.75rem; width:auto; min-width:0; margin:0;" title="Edit Position">Edit</button>
-                <button class="del-btn" style="background: none; border: none; color: #ef4444; cursor: pointer; padding: 2px 6px; font-size: 0.75rem; width:auto; min-width:0; margin:0;" title="Delete">Del</button>
-            `;
-            
-            item.querySelector('span').addEventListener('click', () => selectCustomCollider(mesh));
-            item.querySelector('.edit-btn').addEventListener('click', () => selectCustomCollider(mesh));
-            item.querySelector('.del-btn').addEventListener('click', () => deleteCustomCollider(mesh.userData.id));
-            
-            customMeshList.appendChild(item);
-        });
-    }
-
-    const addWallBtn = document.getElementById('add-wall-btn');
-    const addCircleBtn = document.getElementById('add-circle-btn');
-    const addBoxBtn = document.getElementById('add-box-btn');
-    const addOvalBtn = document.getElementById('add-oval-btn');
-
-    if (addWallBtn) addWallBtn.addEventListener('click', () => {
-        pendingPlacementType = 'wall';
-        document.body.style.cursor = 'crosshair';
-        updateCustomColliderList();
-    });
-    if (addCircleBtn) addCircleBtn.addEventListener('click', () => {
-        pendingPlacementType = 'circle';
-        document.body.style.cursor = 'crosshair';
-        updateCustomColliderList();
-    });
-    if (addBoxBtn) addBoxBtn.addEventListener('click', () => {
-        pendingPlacementType = 'box';
-        document.body.style.cursor = 'crosshair';
-        updateCustomColliderList();
-    });
-    if (addOvalBtn) addOvalBtn.addEventListener('click', () => {
-        pendingPlacementType = 'oval';
-        document.body.style.cursor = 'crosshair';
-        updateCustomColliderList();
-    });
-
-    async function cropSelectedSplat(cropInside) {
-        if (!selectedCustomMesh) return;
-        
-        const manifestUrl = sessionStorage.getItem('vit_manifest_url');
-        if (!manifestUrl) {
-            alert("No active session found. Please upload a PLY file first.");
-            return;
-        }
-        
-        const parts = manifestUrl.split('/');
-        const jobIndex = parts.indexOf('jobs');
-        if (jobIndex === -1) {
-            alert("Could not determine Job ID from manifest URL.");
-            return;
-        }
-        const jobId = parts[jobIndex + 1];
-
-        const box = selectedCustomMesh;
-        const center = [box.position.x, box.position.y, box.position.z];
-        const quat = [box.quaternion.x, box.quaternion.y, box.quaternion.z, box.quaternion.w];
-        const scale = [box.scale.x, box.scale.y, box.scale.z];
-
-        const statusEl = document.getElementById('scene-status');
-        if (statusEl) {
-            statusEl.innerText = "✂️ Cropping Splat: Rebuilding collision mesh (takes ~5s)...";
-        }
-        
-        const insideBtn = document.getElementById('crop-inside-btn');
-        const outsideBtn = document.getElementById('crop-outside-btn');
-        if (insideBtn) insideBtn.disabled = true;
-        if (outsideBtn) outsideBtn.disabled = true;
-
-        try {
-            const host = window.location.hostname === 'localhost' ? '127.0.0.1' : window.location.hostname;
-            const response = await fetch(`http://${host}:8000/crop-ply`, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    job_id: jobId,
-                    box_center: center,
-                    box_rotation: quat,
-                    box_scale: scale,
-                    crop_inside: cropInside
-                })
-            });
-
-            if (!response.ok) {
-                const err = await response.json();
-                throw new Error(err.error || "Failed to crop PLY");
-            }
-
-            const result = await response.json();
-            console.log("Crop result:", result);
-
-            transformControls.detach();
-            selectedCustomMesh = null;
-            const cropActions = document.getElementById('crop-actions');
-            if (cropActions) cropActions.style.display = 'none';
-
-            deleteCustomCollider(box.userData.id);
-
-            sceneBuilder.clearScene();
-            await sceneBuilder.loadFromManifest();
-
-            if (statusEl) {
-                statusEl.innerText = `✂️ Cropping complete! Retained ${result.retained_points} points.`;
-            }
-        } catch (e) {
-            console.error(e);
-            alert("Error during cropping: " + e.message);
-            if (statusEl) {
-                statusEl.innerText = "Error during cropping.";
-            }
-        } finally {
-            if (insideBtn) insideBtn.disabled = false;
-            if (outsideBtn) outsideBtn.disabled = false;
-        }
-    }
-
-    const cropInsideBtn = document.getElementById('crop-inside-btn');
-    const cropOutsideBtn = document.getElementById('crop-outside-btn');
-    
-    if (cropInsideBtn) cropInsideBtn.addEventListener('click', () => cropSelectedSplat(true));
-    if (cropOutsideBtn) cropOutsideBtn.addEventListener('click', () => cropSelectedSplat(false));
-
-    if (toggleCustomMeshVis) {
-        toggleCustomMeshVis.addEventListener('change', (e) => {
-            customCollidersVisible = e.target.checked;
-            
-            for (const mesh of sceneBuilder.hitboxes.values()) {
-                if (mesh.userData.isCustom) {
-                    mesh.material.opacity = customCollidersVisible ? 0.35 : 0.0;
-                    if (mesh.userData.edgeHelper) {
-                        mesh.userData.edgeHelper.visible = customCollidersVisible;
-                    }
-                }
-            }
-        });
-    }
 
     // 11. Handle resize
     window.addEventListener('resize', () => {

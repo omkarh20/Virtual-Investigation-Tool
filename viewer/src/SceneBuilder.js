@@ -219,6 +219,7 @@ export class SceneBuilder {
     // ── File Upload ─────────────────────────────────────────────────────────
     async loadFromFile(file) {
         this.clearScene();
+        this.currentLocalFile = file;
         
         const statusEl = document.getElementById('scene-status');
         const countEl = document.getElementById('segment-count');
@@ -410,9 +411,11 @@ export class SceneBuilder {
         // Reset mode to 'none' visually
         const transBtn = document.getElementById('gizmo-translate-btn');
         const rotBtn = document.getElementById('gizmo-rotate-btn');
+        const scaleBtn = document.getElementById('gizmo-scale-btn');
         const noneBtn = document.getElementById('gizmo-none-btn');
         if (transBtn) transBtn.classList.remove('active');
         if (rotBtn) rotBtn.classList.remove('active');
+        if (scaleBtn) scaleBtn.classList.remove('active');
         if (noneBtn) noneBtn.classList.add('active');
         this.gizmoMode = 'none';
         this.transformControls.detach();
@@ -546,14 +549,22 @@ export class SceneBuilder {
                 });
                 if (!res.ok) throw new Error("Failed to preview pipeline edits");
                 
-                // Re-download the modified pipeline file
+                // Re-download the modified pipeline file (bypass browser cache)
                 const downloadPath = this.alignmentDownloadUrl || `/download/${this.alignmentJobId}/4`;
                 const url = `http://${window.location.hostname}:8000${downloadPath}?t=${Date.now()}`;
-                const dRes = await fetch(url);
+                const dRes = await fetch(url, { cache: 'no-store' });
                 if (!dRes.ok) throw new Error("Could not re-download point cloud");
                 const blob = await dRes.blob();
                 const newFile = new File([blob], 'labelled_point_cloud.ply');
-                
+
+                for (const region of this.deletedRegions) {
+                    if (region.mesh) {
+                        this.scene.remove(region.mesh);
+                        if (region.mesh.geometry) region.mesh.geometry.dispose();
+                    }
+                }
+                this.deletedRegions = [];
+
                 await this.loadFromFile(newFile);
                 this.enterAlignmentMode(this.alignmentJobId);
                 
@@ -1220,10 +1231,8 @@ export class SceneBuilder {
 
         const sceneGraphPanel = document.getElementById('scene-graph-panel');
         if (sceneGraphPanel) {
-            if (this.labelsMode) {
-                if (this.segments.size > 0 || this.singlePlyLabels) sceneGraphPanel.style.display = 'block';
-            } else if (!this.interactionMode) {
-                sceneGraphPanel.style.display = 'none';
+            if (this.segments.size > 0 || this.singlePlyLabels) {
+                sceneGraphPanel.style.display = 'block';
             }
         }
 
@@ -1394,53 +1403,57 @@ export class SceneBuilder {
     setupGizmoModeToggle() {
         const transBtn = document.getElementById('gizmo-translate-btn');
         const rotBtn = document.getElementById('gizmo-rotate-btn');
+        const scaleBtn = document.getElementById('gizmo-scale-btn');
         const noneBtn = document.getElementById('gizmo-none-btn');
         
         const updateActive = (activeBtn) => {
-            if (transBtn) transBtn.classList.remove('active');
-            if (rotBtn) rotBtn.classList.remove('active');
-            if (noneBtn) noneBtn.classList.remove('active');
+            [transBtn, rotBtn, scaleBtn, noneBtn].forEach(b => b && b.classList.remove('active'));
             if (activeBtn) activeBtn.classList.add('active');
         };
 
-        if (transBtn) {
-            transBtn.addEventListener('click', () => {
-                this.gizmoMode = 'translate';
-                this.transformControls.setMode('translate');
-                updateActive(transBtn);
-                this.attachGizmoToActiveTarget();
-            });
-        }
-        if (rotBtn) {
-            rotBtn.addEventListener('click', () => {
-                this.gizmoMode = 'rotate';
-                this.transformControls.setMode('rotate');
-                updateActive(rotBtn);
-                this.attachGizmoToActiveTarget();
-            });
-        }
-        if (noneBtn) {
-            noneBtn.addEventListener('click', () => {
-                this.gizmoMode = 'none';
-                this.transformControls.detach();
-                updateActive(noneBtn);
-            });
-        }
+        const activateMode = (mode, btn) => {
+            this.gizmoMode = mode;
+            if (mode !== 'none') {
+                this.transformControls.setMode(mode);
+            }
+            updateActive(btn);
+            this.attachGizmoToActiveTarget();
+        };
+
+        if (transBtn) transBtn.addEventListener('click', () => activateMode('translate', transBtn));
+        if (rotBtn) rotBtn.addEventListener('click', () => activateMode('rotate', rotBtn));
+        if (scaleBtn) scaleBtn.addEventListener('click', () => activateMode('scale', scaleBtn));
+        if (noneBtn) noneBtn.addEventListener('click', () => activateMode('none', noneBtn));
     }
 
     attachGizmoToActiveTarget() {
-        if (this.gizmoMode === 'none') {
-            this.transformControls.detach();
+        const targetLabel = document.getElementById('transform-target-label');
+
+        if (window.selectedCustomCollider) {
+            if (targetLabel) targetLabel.textContent = `(${window.selectedCustomCollider.userData?.label || 'Collider'})`;
+            if (this.gizmoMode === 'none') {
+                this.gizmoMode = 'translate';
+                this.transformControls.setMode('translate');
+                document.getElementById('gizmo-translate-btn')?.classList.add('active');
+                document.getElementById('gizmo-none-btn')?.classList.remove('active');
+            }
+            this.transformControls.attach(window.selectedCustomCollider);
             return;
         }
-        if (this.interactionMode) {
-            if (this.selectedId && this.hitboxes.has(this.selectedId)) {
-                this.transformControls.attach(this.hitboxes.get(this.selectedId));
-            } else {
-                this.transformControls.detach();
-            }
+
+        if (this.gizmoMode === 'none') {
+            this.transformControls.detach();
+            if (targetLabel) targetLabel.textContent = this.interactionMode ? '(Object)' : '(Scene)';
+            return;
+        }
+
+        if (this.interactionMode && this.selectedId && this.hitboxes.has(this.selectedId)) {
+            const hb = this.hitboxes.get(this.selectedId);
+            if (targetLabel) targetLabel.textContent = `(${hb.userData?.label || 'Object'})`;
+            this.transformControls.attach(hb);
         } else {
             const splat = Array.from(this.segments.values())[0];
+            if (targetLabel) targetLabel.textContent = '(Scene)';
             if (splat) {
                 this.transformControls.attach(splat);
             }
@@ -1538,7 +1551,7 @@ export class SceneBuilder {
 
                 // Store the current camera matrix and rect normalized coordinates
                 const camMatrix = this.camera.matrixWorld.toArray();
-                this.deletedRegions.push({
+                const regionObj = {
                     matrix: camMatrix,
                     rect: [
                         this.currentRect.xMin,
@@ -1548,7 +1561,21 @@ export class SceneBuilder {
                     ],
                     projectionMatrix: this.camera.projectionMatrix.toArray(),
                     mesh: frustumMesh
-                });
+                };
+                this.deletedRegions.push(regionObj);
+                if (typeof window.pushRendererUndo === 'function') {
+                    window.pushRendererUndo({
+                        label: 'Delete Region',
+                        undo: () => {
+                            const idx = this.deletedRegions.indexOf(regionObj);
+                            if (idx !== -1) this.deletedRegions.splice(idx, 1);
+                            if (regionObj.mesh) {
+                                this.scene.remove(regionObj.mesh);
+                                if (regionObj.mesh.geometry) regionObj.mesh.geometry.dispose();
+                            }
+                        }
+                    });
+                }
                 
                 // Hide rect
                 const svg = document.getElementById('rect-select-svg');
@@ -1570,7 +1597,7 @@ export class SceneBuilder {
 
                 // Store the current camera matrix and rect normalized coordinates
                 const camMatrix = this.camera.matrixWorld.toArray();
-                this.deletedRegions.push({
+                const keepRegionObj = {
                     matrix: camMatrix,
                     rect: [
                         this.currentRect.xMin,
@@ -1581,7 +1608,21 @@ export class SceneBuilder {
                     projectionMatrix: this.camera.projectionMatrix.toArray(),
                     mesh: frustumMesh,
                     invert: true
-                });
+                };
+                this.deletedRegions.push(keepRegionObj);
+                if (typeof window.pushRendererUndo === 'function') {
+                    window.pushRendererUndo({
+                        label: 'Keep Region',
+                        undo: () => {
+                            const idx = this.deletedRegions.indexOf(keepRegionObj);
+                            if (idx !== -1) this.deletedRegions.splice(idx, 1);
+                            if (keepRegionObj.mesh) {
+                                this.scene.remove(keepRegionObj.mesh);
+                                if (keepRegionObj.mesh.geometry) keepRegionObj.mesh.geometry.dispose();
+                            }
+                        }
+                    });
+                }
                 
                 // Hide rect
                 const svg = document.getElementById('rect-select-svg');
@@ -1674,20 +1715,15 @@ export class SceneBuilder {
             hitbox.material.visible = isHullVisible;
         }
 
-        // Reset gizmo mode to translate by default upon selection
-        this.gizmoMode = 'translate';
-        this.transformControls.setMode('translate');
-        
-        const modeBtn = document.getElementById('toggle-gizmo-mode-btn');
-        if (modeBtn) {
-            modeBtn.style.display = 'block';
-            modeBtn.innerText = 'Mode: Translate';
+        // Preserve current gizmoMode across object selections
+        if (this.gizmoMode !== 'none') {
+            this.transformControls.setMode(this.gizmoMode);
         }
 
         const resetObjBtn = document.getElementById('reset-object-btn');
         if (resetObjBtn) resetObjBtn.style.display = 'block';
 
-        this.transformControls.attach(hitbox);
+        this.attachGizmoToActiveTarget();
 
         if (this.physicsManager && window.physicsEnabled) {
             this.physicsManager.setKinematic(this.selectedId, true);
@@ -1757,30 +1793,70 @@ export class SceneBuilder {
     }
 
     setupGizmoSync() {
-        // Apply position and rotation to SplatMesh when Hitbox changes
+        let dragBefore = null;
+        let prevScenePos = null;
+        let prevSceneQuat = null;
+        let prevSceneScale = null;
+
+        // Apply position, rotation, and scale to SplatMesh (or whole scene) when gizmo moves
         this.transformControls.addEventListener('objectChange', () => {
-            if (this.selectedId === null) return;
+            const attached = this.transformControls.object;
+            if (attached && attached.userData?.isCustom && this.physicsManager) {
+                this.physicsManager.syncCustomBody(attached.userData.id, attached);
+                return;
+            }
+
+            if (this.selectedId === null) {
+                // Whole-scene transform: propagate delta from primary segment to all other segments & hitboxes
+                if (attached && prevScenePos && prevSceneQuat && prevSceneScale) {
+                    const deltaPos = new THREE.Vector3().subVectors(attached.position, prevScenePos);
+                    const deltaQuat = attached.quaternion.clone().multiply(prevSceneQuat.clone().invert());
+                    const scaleRatio = new THREE.Vector3(
+                        prevSceneScale.x ? attached.scale.x / prevSceneScale.x : 1,
+                        prevSceneScale.y ? attached.scale.y / prevSceneScale.y : 1,
+                        prevSceneScale.z ? attached.scale.z / prevSceneScale.z : 1
+                    );
+
+                    for (const seg of this.segments.values()) {
+                        if (seg === attached) continue;
+                        seg.position.add(deltaPos);
+                        seg.quaternion.premultiply(deltaQuat);
+                        seg.scale.multiply(scaleRatio);
+                    }
+                    for (const hb of this.hitboxes.values()) {
+                        hb.position.add(deltaPos);
+                        hb.quaternion.premultiply(deltaQuat);
+                        hb.scale.multiply(scaleRatio);
+                    }
+
+                    prevScenePos.copy(attached.position);
+                    prevSceneQuat.copy(attached.quaternion);
+                    prevSceneScale.copy(attached.scale);
+                }
+                return;
+            }
             
             const hitbox = this.hitboxes.get(this.selectedId);
             const splat = hitbox?.userData.splatRef;
             const orig = this.originalPositions.get(this.selectedId);
-            if (!orig) return;
+            if (!orig || !splat) return;
 
             // 1. Rotation delta
-            // hitbox current rotation relative to its original rotation
             const origQuatInv = orig.hitboxQuat.clone().invert();
             const deltaQuat = hitbox.quaternion.clone().multiply(origQuatInv);
-            
-            // apply this delta to the splat's original rotation
             splat.quaternion.copy(deltaQuat).multiply(orig.splatQuat);
 
-            // 2. Position update (with pivot offset)
-            // Since the splat's 0,0,0 origin is far away from the centroid, we must treat
-            // the distance between them as a lever arm and rotate it by deltaQuat.
+            // 2. Scale sync (clamp >= 0.2 so dragging inward scales down smoothly without vanishing)
+            hitbox.scale.set(
+                Math.max(0.2, hitbox.scale.x),
+                Math.max(0.2, hitbox.scale.y),
+                Math.max(0.2, hitbox.scale.z)
+            );
+            splat.scale.copy(hitbox.scale);
+
+            // 3. Position update (with scaled pivot offset)
             const pivotOffset = new THREE.Vector3().subVectors(orig.splat, orig.hitbox);
-            pivotOffset.applyQuaternion(deltaQuat);
-            
-            // The new position is the hitbox's position + the rotated lever arm
+            pivotOffset.multiply(hitbox.scale).applyQuaternion(deltaQuat);
             splat.position.copy(hitbox.position).add(pivotOffset);
 
             // Sync back to physics engine so it doesn't fight the user!
@@ -1789,12 +1865,58 @@ export class SceneBuilder {
             }
         });
 
-        // Disable camera controls while dragging the gizmo
+        // Disable camera controls while dragging the gizmo & record Undo snapshot
         this.transformControls.addEventListener('dragging-changed', (event) => {
+            const obj = this.transformControls.object;
             if (event.value) {
                 this.disableControls();
+                if (obj) {
+                    if (this.selectedId === null) {
+                        prevScenePos = obj.position.clone();
+                        prevSceneQuat = obj.quaternion.clone();
+                        prevSceneScale = obj.scale.clone();
+                    }
+                    const splat = obj.userData?.splatRef || null;
+                    dragBefore = {
+                        obj,
+                        pos: obj.position.clone(),
+                        quat: obj.quaternion.clone(),
+                        scale: obj.scale.clone(),
+                        splat,
+                        splatPos: splat ? splat.position.clone() : null,
+                        splatQuat: splat ? splat.quaternion.clone() : null,
+                        splatScale: splat ? splat.scale.clone() : null,
+                    };
+                }
             } else {
                 this.enableControls();
+                if (dragBefore && dragBefore.obj === obj && typeof window.pushRendererUndo === 'function') {
+                    const moved = !dragBefore.pos.equals(obj.position) ||
+                        !dragBefore.quat.equals(obj.quaternion) ||
+                        !dragBefore.scale.equals(obj.scale);
+                    if (moved) {
+                        const snap = dragBefore;
+                        window.pushRendererUndo({
+                            label: 'Transform',
+                            undo: () => {
+                                snap.obj.position.copy(snap.pos);
+                                snap.obj.quaternion.copy(snap.quat);
+                                snap.obj.scale.copy(snap.scale);
+                                if (snap.splat) {
+                                    snap.splat.position.copy(snap.splatPos);
+                                    snap.splat.quaternion.copy(snap.splatQuat);
+                                    snap.splat.scale.copy(snap.splatScale);
+                                }
+                                if (snap.obj.userData?.isCustom && this.physicsManager) {
+                                    this.physicsManager.syncCustomBody(snap.obj.userData.id, snap.obj);
+                                } else if (snap.obj.userData?.id && this.physicsManager) {
+                                    this.physicsManager.updateBodyTransform(snap.obj.userData.id, snap.pos, snap.quat);
+                                }
+                            }
+                        });
+                    }
+                }
+                dragBefore = null;
             }
         });
     }
@@ -1838,10 +1960,12 @@ export class SceneBuilder {
         if (hitbox && orig) {
             hitbox.position.copy(orig.hitbox);
             hitbox.quaternion.copy(orig.hitboxQuat);
+            hitbox.scale.set(1, 1, 1);
         }
         if (splat && orig) {
             splat.position.copy(orig.splat);
             splat.quaternion.copy(orig.splatQuat);
+            splat.scale.set(1, 1, 1);
         }
     }
 
@@ -1855,10 +1979,12 @@ export class SceneBuilder {
             if (hitbox) {
                 hitbox.position.copy(positions.hitbox);
                 hitbox.quaternion.copy(positions.hitboxQuat);
+                hitbox.scale.set(1, 1, 1);
             }
             if (splat) {
                 splat.position.copy(positions.splat);
                 splat.quaternion.copy(positions.splatQuat);
+                splat.scale.set(1, 1, 1);
             }
         }
         
