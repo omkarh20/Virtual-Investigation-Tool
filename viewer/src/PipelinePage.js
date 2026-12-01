@@ -293,18 +293,20 @@ export function initPipelinePage() {
         router.goHome();
     });
 
-      if (viewBtn) viewBtn.addEventListener('click', () => {
+    if (viewBtn) viewBtn.addEventListener('click', () => {
         if (currentJobId && currentJobId !== 'new') {
             sessionStorage.setItem('vit_manifest_url', `${BACKEND_URL}/jobs/${currentJobId}/vr-assets/manifest.json`);
         }
         if (currentJobId && nextPhaseLabel && nextPhaseLabel.textContent.includes('Align in Renderer')) {
-          window.location.hash = `#/renderer?align=${currentJobId}`;
+            window.location.hash = `#/renderer?align=${currentJobId}`;
         } else if (currentJobId && nextPhaseLabel && nextPhaseLabel.textContent.includes('Virtual Camera')) {
-          window.location.hash = `#/renderer?vcam=${currentJobId}`;
+            window.location.hash = `#/renderer?vcam=${currentJobId}`;
+        } else if (currentJobId && completedPhases.includes(4) && !completedPhases.includes(5)) {
+            window.location.hash = `#/renderer?seg=${currentJobId}`;
         } else {
-          router.goRenderer();
+            router.goRenderer();
         }
-      });
+    });
 
     // Toggle Dense visibility in UI
     if (cfgDense) {
@@ -427,6 +429,7 @@ export function initPipelinePage() {
             seg_vote_ratio: parseFloat(document.getElementById('cfg-seg-vote-ratio')?.value) || 0.45,
             seg_mode: document.getElementById('seg-mode-vcam')?.classList.contains('active-mode') ? 'vcam' : 'auto',
             vr_manual_align: document.getElementById('cfg-vr-manual-align')?.checked ?? false,
+            vr_mesh_mode: document.getElementById('cfg-vr-mesh-mode')?.value || 'poisson',
         };
     }
 
@@ -520,14 +523,14 @@ export function initPipelinePage() {
 
     async function submitContinue(mode) {
         if (!currentJobId) return;
-        if (phaseControl) phaseControl.style.display = 'none';
-        if (cancelArea) cancelArea.style.display = 'block';
-        const config = getPreviewConfigData();
-        
-        // Reconnect websocket so we can hear updates from the newly started task
-        startWatching(currentJobId, 'running');
-
         try {
+            const config = getPreviewConfigData();
+            if (phaseControl) phaseControl.style.display = 'none';
+            if (cancelArea) cancelArea.style.display = 'block';
+            
+            // Reconnect websocket so we can hear updates from the newly started task
+            startWatching(currentJobId, 'running');
+
             const res = await fetch(`${BACKEND_URL}/continue-pipeline`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -537,6 +540,7 @@ export function initPipelinePage() {
         } catch (e) {
             alert(e.message);
             if (cancelArea) cancelArea.style.display = 'none';
+            if (phaseControl) phaseControl.style.display = 'flex';
         }
     }
 
@@ -654,7 +658,13 @@ export function initPipelinePage() {
             } else {
                 if (continueBtn) continueBtn.style.display = 'inline-block';
                 if (phaseSummary) phaseSummary.innerHTML = '';
-                if (viewBtn) viewBtn.disabled = true;
+                if (viewBtn) {
+                    if (completedPhases.includes(4)) {
+                        viewBtn.disabled = false;
+                    } else {
+                        viewBtn.disabled = true;
+                    }
+                }
             }
         } else if (msg.type === 'cancelled') {
             markStep(msg.phase, 'error', 0);
@@ -809,11 +819,14 @@ export function initPipelinePage() {
         const segObjects = val('cfg-seg-objects');
         if (segObjects !== null) cfg.seg_custom_objects = segObjects;
         const segVoteRatio = val('cfg-seg-vote-ratio');
-        if (segVoteRatio !== null) cfg.seg_vote_ratio = parseFloat(segVoteRatio) || 0.45;
-        cfg.seg_mode = currentSegMode;
+        if (segVoteRatio !== null) cfg.seg_vote_ratio = parseFloat(segVoteRatio) || 0.5;
+        const vcamBtn = document.getElementById('preview-seg-mode-vcam') || document.getElementById('seg-mode-vcam');
+        cfg.seg_mode = vcamBtn?.classList.contains('active-mode') ? 'vcam' : 'auto';
         
         const manualAlign = val('cfg-vr-manual-align');
         if (manualAlign !== null) cfg.vr_manual_align = manualAlign;
+        const meshMode = val('cfg-vr-mesh-mode');
+        if (meshMode !== null) cfg.vr_mesh_mode = meshMode;
         
         return cfg;
     }
@@ -857,9 +870,12 @@ export function initPipelinePage() {
                 const viewSegBtn = document.createElement('button');
                 viewSegBtn.className = 'btn btn-primary';
                 viewSegBtn.innerHTML = '🎮 Open in Renderer';
-                viewSegBtn.disabled = true;
-                viewSegBtn.title = 'Coming soon';
-                viewSegBtn.style.opacity = '0.4';
+                viewSegBtn.disabled = false;
+                viewSegBtn.title = 'View segmented scene in 3D';
+                viewSegBtn.style.opacity = '1.0';
+                viewSegBtn.onclick = () => {
+                    window.location.hash = `#/renderer?seg=${currentJobId}`;
+                };
                 resultsList.appendChild(viewSegBtn);
             } else {
                 const btn = document.createElement('a');

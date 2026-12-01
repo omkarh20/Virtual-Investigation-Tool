@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import JSZip from 'jszip';
 
 export class VirtualCameraManager {
-    constructor(scene, camera, renderer, transformControls, orbitControls) {
+    constructor(scene, camera, renderer, transformControls, orbitControls, gridHelper = null) {
         this.scene = scene;
         this.camera = camera;
         this.renderer = renderer;
         this.transformControls = transformControls;
         this.orbitControls = orbitControls;
+        this.gridHelper = gridHelper || scene.userData?.gridHelper || null;
 
         this.active = false;
         this.placeMode = false;
@@ -28,6 +29,48 @@ export class VirtualCameraManager {
 
         this.setupUI();
         this.setupInteractions();
+    }
+
+    hideCaptureArtifacts() {
+        this.transformControls.detach();
+        this.pois.forEach(p => p.visible = false);
+        this.previewLines.forEach(l => l.visible = false);
+
+        const hiddenObjects = [];
+
+        if (this.gridHelper && this.gridHelper.visible) {
+            this.gridHelper.visible = false;
+            hiddenObjects.push(this.gridHelper);
+        }
+
+        this.scene.traverse((child) => {
+            if (
+                child.isGridHelper ||
+                child instanceof THREE.GridHelper ||
+                child.type === 'GridHelper' ||
+                child.type === 'PolarGridHelper' ||
+                child.name === 'gridHelper' ||
+                child.name === 'GridHelper' ||
+                child.userData?.isRoomBoundary
+            ) {
+                if (child.visible && !hiddenObjects.includes(child)) {
+                    child.visible = false;
+                    hiddenObjects.push(child);
+                }
+            }
+        });
+
+        return hiddenObjects;
+    }
+
+    restoreCaptureArtifacts(hiddenObjects = []) {
+        if (Array.isArray(hiddenObjects)) {
+            hiddenObjects.forEach(obj => {
+                if (obj) obj.visible = true;
+            });
+        }
+        this.pois.forEach(p => p.visible = true);
+        this.updatePreview();
     }
 
     setupUI() {
@@ -363,6 +406,40 @@ export class VirtualCameraManager {
 
                 sliderContainer.appendChild(sliderLabel);
                 sliderContainer.appendChild(rangeInput);
+
+                // --- Gizmo Mode Toggle ---
+                const gizmoContainer = document.createElement('div');
+                gizmoContainer.style.display = 'flex';
+                gizmoContainer.style.justifyContent = 'space-between';
+                gizmoContainer.style.alignItems = 'center';
+                gizmoContainer.style.fontSize = '0.75rem';
+                gizmoContainer.style.color = '#cbd5e1';
+                gizmoContainer.style.marginTop = '8px';
+
+                const gizmoLabel = document.createElement('span');
+                gizmoLabel.innerText = 'Gizmo:';
+
+                const gizmoBtn = document.createElement('button');
+                gizmoBtn.innerText = this.transformControls.getMode() === 'rotate' ? 'Rotate' : 'Translate';
+                gizmoBtn.style.backgroundColor = 'rgba(255,255,255,0.1)';
+                gizmoBtn.style.border = '1px solid #4b5563';
+                gizmoBtn.style.color = 'white';
+                gizmoBtn.style.padding = '2px 8px';
+                gizmoBtn.style.borderRadius = '3px';
+                gizmoBtn.style.cursor = 'pointer';
+
+                gizmoBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const newMode = this.transformControls.getMode() === 'translate' ? 'rotate' : 'translate';
+                    this.transformControls.setMode(newMode);
+                    gizmoBtn.innerText = newMode === 'rotate' ? 'Rotate' : 'Translate';
+                });
+
+                gizmoBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+
+                gizmoContainer.appendChild(gizmoLabel);
+                gizmoContainer.appendChild(gizmoBtn);
+                sliderContainer.appendChild(gizmoContainer);
 
                 // --- Camera Count Input ---
                 const countContainer = document.createElement('div');
@@ -704,7 +781,7 @@ export class VirtualCameraManager {
         return positions;
     }
 
-    generateSphereBandFibonacci(centroid, radius, count, minElevationDeg = -15, maxElevationDeg = 75) {
+    generateSphereBandFibonacci(centroid, radius, count, minElevationDeg = -15, maxElevationDeg = 75, eulerRotation = null) {
         const positions = [];
         const goldenAngle = Math.PI * (1 + Math.sqrt(5));
 
@@ -717,11 +794,15 @@ export class VirtualCameraManager {
             const sinTheta = Math.sqrt(Math.max(0, 1 - cosTheta * cosTheta));
             const phi = goldenAngle * i;
 
-            const x = centroid.x + radius * sinTheta * Math.cos(phi);
-            const y = centroid.y + radius * cosTheta;
-            const z = centroid.z + radius * sinTheta * Math.sin(phi);
+            const x = radius * sinTheta * Math.cos(phi);
+            const y = radius * cosTheta;
+            const z = radius * sinTheta * Math.sin(phi);
 
-            positions.push(new THREE.Vector3(x, y, z));
+            const vec = new THREE.Vector3(x, y, z);
+            if (eulerRotation) vec.applyEuler(eulerRotation);
+            vec.add(centroid);
+
+            positions.push(vec);
         }
         return positions;
     }
@@ -742,7 +823,7 @@ export class VirtualCameraManager {
                 const count = poi.userData.cameraCount || 0;
                 
                 if (count > 0) {
-                    const positions = this.generateSphereBandFibonacci(poi.position, radius, count, 5, 75);
+                    const positions = this.generateSphereBandFibonacci(poi.position, radius, count, 5, 75, poi.rotation);
                     const objStr = poi.userData.objects || "auto";
                     
                     positions.forEach(pos => {
@@ -794,6 +875,41 @@ export class VirtualCameraManager {
 
         const colorGlobal = 0xffcc00; // Yellow for global
         const colorPoi = 0x33ccff;    // Cyan for POI
+
+        // Draw base alignment rings for each POI
+        this.pois.forEach(poi => {
+            if (poi.userData.showFrustums === false) return;
+            const radius = (poi.userData && poi.userData.standoff !== null) ? poi.userData.standoff : 2.5;
+            
+            // Create a circle geometry
+            const segments = 64;
+            const points = [];
+            for(let i=0; i<=segments; i++) {
+                const theta = (i / segments) * Math.PI * 2;
+                points.push(new THREE.Vector3(Math.cos(theta) * radius, 0, Math.sin(theta) * radius));
+            }
+            const circleGeometry = new THREE.BufferGeometry().setFromPoints(points);
+            const circleMaterial = new THREE.LineBasicMaterial({ color: 0xff0000, transparent: true, opacity: 0.8 });
+            
+            const circleLine = new THREE.Line(circleGeometry, circleMaterial);
+            circleLine.position.copy(poi.position);
+            circleLine.rotation.copy(poi.rotation); // Apply the marker's rotation
+            
+            this.scene.add(circleLine);
+            this.previewLines.push(circleLine);
+            
+            // Forward pointer (Z-axis direction)
+            const pointerGeom = new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(0, 0, radius),
+                new THREE.Vector3(0, 0, radius + 0.5)
+            ]);
+            const pointerLine = new THREE.Line(pointerGeom, circleMaterial);
+            pointerLine.position.copy(poi.position);
+            pointerLine.rotation.copy(poi.rotation);
+            
+            this.scene.add(pointerLine);
+            this.previewLines.push(pointerLine);
+        });
 
         cameras.forEach(cam => {
             if (cam.poi && cam.poi.userData.showFrustums === false) return;
@@ -877,14 +993,16 @@ export class VirtualCameraManager {
             type: THREE.UnsignedByteType
         });
 
-        // Hide gizmos and POIs
-        this.transformControls.detach();
-        this.pois.forEach(p => p.visible = false);
-        this.previewLines.forEach(l => l.visible = false);
+        // Hide gizmos, POIs, and renderer grid
+        const hiddenObjects = this.hideCaptureArtifacts();
 
         // Save original scene state
         const originalBg = this.scene.background;
         this.scene.background = new THREE.Color(0xffffff); // White background for YOLO/SAM
+
+        const currentXrEnabled = this.renderer.xr.enabled;
+        const currentRenderTarget = this.renderer.getRenderTarget();
+        this.renderer.xr.enabled = false;
 
         // Canvas for PNG encoding
         const canvas = document.createElement('canvas');
@@ -908,10 +1026,6 @@ export class VirtualCameraManager {
                 exportCam.updateMatrixWorld();
 
                 // 1. Render once to trigger the async splat sorting worker
-                const currentXrEnabled = this.renderer.xr.enabled;
-                const currentRenderTarget = this.renderer.getRenderTarget();
-                this.renderer.xr.enabled = false;
-
                 this.renderer.setRenderTarget(renderTarget);
                 this.renderer.render(this.scene, exportCam);
 
@@ -1032,13 +1146,12 @@ export class VirtualCameraManager {
             this.statusText.innerText = `Error: ${err.message}`;
         } finally {
             // Restore state
-            if (typeof currentXrEnabled !== 'undefined') this.renderer.xr.enabled = currentXrEnabled;
-            if (typeof currentRenderTarget !== 'undefined') this.renderer.setRenderTarget(currentRenderTarget);
-            else this.renderer.setRenderTarget(null);
+            this.renderer.xr.enabled = currentXrEnabled;
+            this.renderer.setRenderTarget(currentRenderTarget);
             
             this.scene.background = originalBg;
-            this.pois.forEach(p => p.visible = true);
-            this.updatePreview(); // restores preview lines based on toggle
+            this.restoreCaptureArtifacts(hiddenObjects);
+            renderTarget.dispose();
 
             this.isExporting = false;
             this.exportBtn.disabled = false;
@@ -1069,12 +1182,15 @@ export class VirtualCameraManager {
             type: THREE.UnsignedByteType
         });
 
-        this.transformControls.detach();
-        this.pois.forEach(p => p.visible = false);
-        this.previewLines.forEach(l => l.visible = false);
+        // Hide gizmos, POIs, and renderer grid
+        const hiddenObjects = this.hideCaptureArtifacts();
 
         const originalBg = this.scene.background;
         this.scene.background = new THREE.Color(0xffffff);
+
+        const currentXrEnabled = this.renderer.xr.enabled;
+        const currentRenderTarget = this.renderer.getRenderTarget();
+        this.renderer.xr.enabled = false;
 
         const canvas = document.createElement('canvas');
         canvas.width = width;
@@ -1093,10 +1209,6 @@ export class VirtualCameraManager {
                 exportCam.position.copy(vc.position);
                 exportCam.lookAt(vc.target);
                 exportCam.updateMatrixWorld();
-
-                const currentXrEnabled = this.renderer.xr.enabled;
-                const currentRenderTarget = this.renderer.getRenderTarget();
-                this.renderer.xr.enabled = false;
 
                 this.renderer.setRenderTarget(renderTarget);
                 this.renderer.render(this.scene, exportCam);
@@ -1177,13 +1289,13 @@ export class VirtualCameraManager {
             console.error(err);
             this.statusText.innerText = `Error: ${err.message}`;
         } finally {
-            if (typeof currentXrEnabled !== 'undefined') this.renderer.xr.enabled = currentXrEnabled;
-            if (typeof currentRenderTarget !== 'undefined') this.renderer.setRenderTarget(currentRenderTarget);
-            else this.renderer.setRenderTarget(null);
+            this.renderer.xr.enabled = currentXrEnabled;
+            this.renderer.setRenderTarget(currentRenderTarget);
 
             this.scene.background = originalBg;
-            this.pois.forEach(p => p.visible = true);
-            this.updatePreview();
+            this.restoreCaptureArtifacts(hiddenObjects);
+            renderTarget.dispose();
+
             this.isExporting = false;
             this.exportBtn.disabled = false;
             if (this.submitPipelineBtn) this.submitPipelineBtn.disabled = false;
@@ -1196,10 +1308,8 @@ export class VirtualCameraManager {
         
         const [width, height] = this.resSelect.value.split('x').map(Number);
         
-        // Hide gizmos and POIs
-        this.transformControls.detach();
-        this.pois.forEach(p => p.visible = false);
-        this.previewLines.forEach(l => l.visible = false);
+        // Hide gizmos, POIs, and renderer grid
+        const hiddenObjects = this.hideCaptureArtifacts();
         
         const originalBg = this.scene.background;
         this.scene.background = new THREE.Color(0xffffff);
@@ -1226,40 +1336,43 @@ export class VirtualCameraManager {
         const currentRenderTarget = this.renderer.getRenderTarget();
         this.renderer.xr.enabled = false;
 
-        this.renderer.setRenderTarget(renderTarget);
-        this.renderer.render(this.scene, exportCam);
-        await new Promise(resolve => setTimeout(resolve, 100)); // let sorting finish
-        this.renderer.render(this.scene, exportCam);
+        let blob;
+        try {
+            this.renderer.setRenderTarget(renderTarget);
+            this.renderer.render(this.scene, exportCam);
+            await new Promise(resolve => setTimeout(resolve, 100)); // let sorting finish
+            this.renderer.render(this.scene, exportCam);
 
-        const buffer = new Uint8Array(width * height * 4);
-        this.renderer.readRenderTargetPixels(renderTarget, 0, 0, width, height, buffer);
-        
-        const rawImgData = new ImageData(new Uint8ClampedArray(buffer), width, height);
-        const tempCanvas = document.createElement('canvas');
-        tempCanvas.width = width;
-        tempCanvas.height = height;
-        tempCanvas.getContext('2d').putImageData(rawImgData, 0, 0);
+            const buffer = new Uint8Array(width * height * 4);
+            this.renderer.readRenderTargetPixels(renderTarget, 0, 0, width, height, buffer);
+            
+            const rawImgData = new ImageData(new Uint8ClampedArray(buffer), width, height);
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = width;
+            tempCanvas.height = height;
+            tempCanvas.getContext('2d').putImageData(rawImgData, 0, 0);
 
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.fillStyle = "white";
-        ctx.fillRect(0, 0, width, height);
-        ctx.save();
-        ctx.translate(0, height);
-        ctx.scale(1, -1);
-        ctx.drawImage(tempCanvas, 0, 0);
-        ctx.restore();
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = "white";
+            ctx.fillRect(0, 0, width, height);
+            ctx.save();
+            ctx.translate(0, height);
+            ctx.scale(1, -1);
+            ctx.drawImage(tempCanvas, 0, 0);
+            ctx.restore();
 
-        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-        
-        // Restore scene
-        this.renderer.xr.enabled = currentXrEnabled;
-        this.renderer.setRenderTarget(currentRenderTarget);
-        this.scene.background = originalBg;
-        this.pois.forEach(p => p.visible = true);
-        this.updatePreview();
+            blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        } finally {
+            // Restore scene
+            this.renderer.xr.enabled = currentXrEnabled;
+            this.renderer.setRenderTarget(currentRenderTarget);
+            this.scene.background = originalBg;
+            this.restoreCaptureArtifacts(hiddenObjects);
+            renderTarget.dispose();
+        }
 
         try {
             const formData = new FormData();

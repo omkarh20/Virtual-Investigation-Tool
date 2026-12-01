@@ -1,13 +1,15 @@
 fastapi
 uvicorn[standard]
 python-multipart
-numpy
+numpy<2
 plyfile
 trimesh
+open3d
 opencv-python
 open3d
 
 # ML and Segmentation (masker3.py)
+huggingface-hub>=0.19.3,<1.0
 torch
 torchvision
 torchaudio

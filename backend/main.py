@@ -25,9 +25,10 @@ from runners.mesh_pipeline import run_unsegmented_mesh_pipeline, run_mesh_segmen
 from runners.run_vr_export import run_vr_export
 from runners.preprocessor import process_inputs
 
+from datetime import datetime, timezone
 from fastapi import FastAPI, File, UploadFile, WebSocket, WebSocketDisconnect, Form, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import JSONResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from ultralytics import YOLO
@@ -181,6 +182,17 @@ async def run_pipeline_orchestrator(job_id: str, end_phase: int | None = None):
                             "next_label": "Segmentation (Virtual Camera)"
                         })
                         return
+
+                # If entering Phase 5 with manual alignment enabled and not yet aligned, pause and wait for user alignment
+                if pid == 5 and config.get("vr_manual_align") and not config.get("aligned"):
+                    job["status"] = "paused"
+                    save_job_metadata(job_id)
+                    await push(job_id, {
+                        "type": "phase_paused",
+                        "next_phase": 5,
+                        "next_label": "VR Export (Align in Renderer)"
+                    })
+                    return
                         
                 runner_func = phase["runner"]  # type: ignore
                 result = await runner_func(job_id, job_dir, config, lambda msg: push(job_id, msg))
@@ -205,7 +217,7 @@ async def run_pipeline_orchestrator(job_id: str, end_phase: int | None = None):
             if pid == 3 and config.get("seg_mode") == "vcam":
                 should_pause = True
             
-            if pid == 4 and config.get("vr_manual_align"):
+            if pid == 4 and config.get("vr_manual_align") and not config.get("aligned"):
                 should_pause = True
                 
             # If this is the last phase, there's nothing to pause for. Just finish.
@@ -339,6 +351,7 @@ async def run_pipeline(body: dict) -> JSONResponse:
     jobs[job_id]["config"] = config
     jobs[job_id]["run_mode"] = mode
     jobs[job_id]["current_phase"] = start_phase
+    jobs[job_id]["end_phase"] = end_phase
     save_job_metadata(job_id)
 
     # If starting at phase 3 (3DGS) or 4 (Segmentation) or 5 (VR Export), we need to extract the uploaded zip
@@ -401,6 +414,7 @@ async def continue_pipeline(body: dict) -> JSONResponse:
     mode = body.get("mode", "step")
     config_update = body.get("config", {})
     jobs[job_id]["run_mode"] = mode
+    jobs[job_id]["end_phase"] = None
     if config_update:
         jobs[job_id]["config"].update(config_update)
     save_job_metadata(job_id)
@@ -438,15 +452,26 @@ async def submit_edits(body: dict) -> JSONResponse:
             ply_path = os.path.join(job_dir, "point_cloud.ply")
         else:
             ply_path = os.path.join(job_dir, "segmentation", "labelled_point_cloud.ply")
+            if not os.path.exists(ply_path):
+                ply_path = os.path.join(job_dir, "point_cloud.ply")
+            if not os.path.exists(ply_path):
+                for root, dirs, files in os.walk(job_dir):
+                    if "vr-assets" in root or "input" in root:
+                        continue
+                    for f in files:
+                        if f.lower().endswith(".ply") and not f.startswith("aligned_"):
+                            ply_path = os.path.join(root, f)
+                            break
+                    if os.path.exists(ply_path):
+                        break
             
         if os.path.exists(ply_path):
             # Run ply operations in thread to not block event loop
             await asyncio.to_thread(apply_edits_to_ply, ply_path, matrix, deletions, world_matrix)
             
             # Record that this job has been manually aligned so Phase 5 doesn't auto-align
-            if matrix:
-                job["config"]["aligned"] = True
-                save_job_metadata(job_id)
+            job["config"]["aligned"] = True
+            save_job_metadata(job_id)
                 
     except Exception as e:
         print(f"Error applying edits: {e}")
@@ -926,17 +951,65 @@ async def get_result(job_id: str) -> JSONResponse:
 async def health() -> JSONResponse:
     return JSONResponse({"status": "ok", "version": "0.1.0-modular"})
 
+IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
+
+def _find_job_thumbnail_path(job_id: str) -> str | None:
+    """Return the first image path in the job's input directory, if any."""
+    candidates = [
+        os.path.join(JOBS_DIR, job_id, "input", "images"),
+        os.path.join(JOBS_DIR, job_id, "input"),
+    ]
+    for folder in candidates:
+        if os.path.isdir(folder):
+            for fname in sorted(os.listdir(folder)):
+                if fname.lower().endswith(IMAGE_EXTENSIONS):
+                    fpath = os.path.join(folder, fname)
+                    if os.path.isfile(fpath):
+                        return fpath
+    return None
+
 @app.get("/jobs")
 async def list_jobs() -> JSONResponse:
-    return JSONResponse([
-        {
-            "job_id": jid, 
-            "status": j["status"], 
+    result = []
+    for jid, j in jobs.items():
+        meta_path = os.path.join(JOBS_DIR, jid, "metadata.json")
+        updated_at = None
+        if os.path.exists(meta_path):
+            mtime = os.path.getmtime(meta_path)
+            updated_at = datetime.fromtimestamp(mtime, tz=timezone.utc).isoformat()
+        thumb_path = _find_job_thumbnail_path(jid)
+        result.append({
+            "job_id": jid,
+            "status": j["status"],
             "filename": j.get("filename", ""),
-            "project_name": j.get("project_name", "")
-        }
-        for jid, j in jobs.items()
-    ])
+            "project_name": j.get("project_name", ""),
+            "completed_phases": j.get("completed_phases", []),
+            "updated_at": updated_at,
+            "thumbnail": f"/jobs/{jid}/thumbnail" if thumb_path else None,
+        })
+    return JSONResponse(result)
+
+@app.get("/jobs/{job_id}/thumbnail")
+async def get_job_thumbnail(job_id: str) -> Response:
+    if job_id not in jobs:
+        return JSONResponse({"error": "Unknown job_id"}, status_code=404)
+    thumb_path = _find_job_thumbnail_path(job_id)
+    if not thumb_path:
+        return JSONResponse({"error": "No thumbnail available"}, status_code=404)
+    try:
+        with Image.open(thumb_path) as img:
+            img = img.convert("RGB")
+            img.thumbnail((200, 200))
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=82)
+            return Response(
+                content=buf.getvalue(),
+                media_type="image/jpeg",
+                headers={"Cache-Control": "public, max-age=3600"},
+            )
+    except Exception as e:
+        return JSONResponse({"error": f"Thumbnail error: {e}"}, status_code=500)
+>>>>>>> segmentation2
 
 @app.delete("/jobs/{job_id}")
 async def delete_job(job_id: str) -> JSONResponse:

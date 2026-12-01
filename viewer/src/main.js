@@ -18,9 +18,12 @@ import { initPipelinePage } from './PipelinePage.js';
 initHomePage();
 initPipelinePage();
 
-// ── Nav home button ──────────────────────────────────────────────────────────
+// ── Nav buttons ──────────────────────────────────────────────────────────────
 const navHomeBtn = document.getElementById('nav-home-btn');
 if (navHomeBtn) navHomeBtn.addEventListener('click', () => router.goHome());
+
+const navRendererBtn = document.getElementById('nav-renderer-btn');
+if (navRendererBtn) navRendererBtn.addEventListener('click', () => router.goRenderer());
 
 // ── Lazy renderer init ───────────────────────────────────────────────────────
 // Called by the router the first time the user navigates to #/renderer.
@@ -31,7 +34,7 @@ function initRenderer() {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0f172a);
 
-    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.2, 1000);
     camera.position.set(0, 1.5, 3);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -40,7 +43,10 @@ function initRenderer() {
     appContainer.appendChild(renderer.domElement);
 
     // 2. SparkRenderer
-    const spark = new SparkRenderer({ renderer });
+    const spark = new SparkRenderer({ 
+        renderer,
+        maxPixelRadius: 256
+    });
     scene.add(spark);
 
     // 3. Lighting
@@ -50,6 +56,13 @@ function initRenderer() {
     dirLight.position.set(5, 10, 7);
     scene.add(dirLight);
 
+    // 4. Grid helper
+    const gridHelper = new THREE.GridHelper(10, 10, 0x4f46e5, 0x4f46e5);
+    gridHelper.name = 'gridHelper';
+    gridHelper.material.opacity = 0.2;
+    gridHelper.material.transparent = true;
+    scene.add(gridHelper);
+    scene.userData.gridHelper = gridHelper;
     // 5. Camera controls
     const orbitControls = new OrbitControls(camera, renderer.domElement);
     orbitControls.enableDamping = true;
@@ -415,10 +428,13 @@ function initRenderer() {
     const sceneBuilder = new SceneBuilder(scene, camera, transformControls, disableControls, enableControls, physicsManager);
     
   window.addEventListener('route:renderer', (e) => {
-    // Check if it's the specific layout loading route
+    const segMatch = e.detail.hash ? e.detail.hash.match(/\?seg=([^&]+)/) : null;
     const alignMatch = e.detail.hash ? e.detail.hash.match(/\?align=([^&]+)/) : null;
     const vcamMatch = e.detail.hash ? e.detail.hash.match(/\?vcam=([^&]+)/) : null;
-    if (alignMatch) {
+    if (segMatch) {
+      const jobId = segMatch[1];
+      sceneBuilder.loadSegmentedPly(jobId);
+    } else if (alignMatch) {
       const jobId = alignMatch[1];
       sceneBuilder.loadPointCloudForAlignment(jobId);
     } else if (vcamMatch) {
@@ -533,6 +549,8 @@ function initRenderer() {
             }
         });
     }
+    // 8. Virtual Camera Manager
+    const vcManager = new VirtualCameraManager(scene, camera, renderer, transformControls, orbitControls, gridHelper);
 
     // View Helper Gizmo
     const viewHelper = new ViewHelper(camera, renderer.domElement);

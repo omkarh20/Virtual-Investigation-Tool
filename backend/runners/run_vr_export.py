@@ -23,8 +23,10 @@ async def run_vr_export(job_id: str, job_dir: str, config: dict, push_ws: Callab
         # Check if there is any .ply file recursively in job_dir (uploaded via zip/dir)
         ply_files = []
         for root, dirs, files in os.walk(job_dir):
+            if "vr-assets" in root or "input" in root:
+                continue
             for f in files:
-                if f.lower().endswith(".ply"):
+                if f.lower().endswith(".ply") and not f.startswith("aligned_"):
                     ply_files.append(os.path.join(root, f))
                     
         if not ply_files:
@@ -59,7 +61,9 @@ async def run_vr_export(job_id: str, job_dir: str, config: dict, push_ws: Callab
             apply_transform(ply_path, aligned_ply_path, matrix)
             
         # Run the CPU-heavy export using the aligned point cloud
-        manifest = await asyncio.to_thread(process_vr_export, job_id, aligned_ply_path, output_dir)
+        mesh_mode = config.get("vr_mesh_mode", "poisson")
+        await push_ws({"type": "log", "step": step_id, "progress": 40, "text": f"Generating 3D collision assets (Mesh mode: {mesh_mode})..."})
+        manifest = await asyncio.to_thread(process_vr_export, job_id, aligned_ply_path, output_dir, mesh_mode)
         
         # Copy the vr-assets to viewer/public so the frontend can serve them directly
         BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))

@@ -33,7 +33,7 @@ export class PhysicsManager {
             bbox.getCenter(center);
             
             const thickness = 0.5; // thickness of the invisible walls
-            const body = new CANNON.Body({ mass: 0 }); // static body
+            const body = new CANNON.Body({ mass: 0, material: this.defaultMaterial }); // static body with friction
             
             // Floor
             body.addShape(new CANNON.Box(new CANNON.Vec3(size.x / 2 + thickness, thickness, size.z / 2 + thickness)), new CANNON.Vec3(center.x, bbox.min.y - thickness, center.z));
@@ -48,9 +48,9 @@ export class PhysicsManager {
             // Back Wall
             body.addShape(new CANNON.Box(new CANNON.Vec3(size.x / 2, size.y / 2, thickness)), new CANNON.Vec3(center.x, center.y, bbox.max.z + thickness));
 
-            // Add detailed trimesh for internal wall/furniture collisions
+            // Add detailed trimesh for real floor, table, and desk surface collisions
             const geometry = mesh.geometry;
-            if (geometry && geometry.attributes.position) {
+            if (geometry && geometry.attributes.position && geometry.attributes.position.count > 10) {
                 const positionAttr = geometry.attributes.position;
                 const vertices = [];
                 for (let i = 0; i < positionAttr.count; i++) {
@@ -68,8 +68,18 @@ export class PhysicsManager {
                     }
                 }
                 
-                const trimeshShape = new CANNON.Trimesh(vertices, indices);
-                body.addShape(trimeshShape);
+                try {
+                    const trimeshShape = new CANNON.Trimesh(vertices, indices);
+                    // CANNON-ES FIX: Cannon-es defaults Trimesh indices to Int16Array which overflows at 32,767.
+                    // Replace with Uint32Array and update tree to support detailed meshes without corruption!
+                    trimeshShape.indices = new Uint32Array(indices);
+                    trimeshShape.updateNormals();
+                    trimeshShape.updateAABB();
+                    trimeshShape.updateTree();
+                    body.addShape(trimeshShape);
+                } catch (e) {
+                    console.warn("Could not create Cannon Trimesh for room surface:", e);
+                }
             }
 
             body.position.copy(mesh.position);
@@ -87,6 +97,9 @@ export class PhysicsManager {
                 visible: isVisible
             });
             const roomMesh = new THREE.Mesh(roomGeo, roomMat);
+            roomMesh.name = "roomBoundaryBox";
+            roomMesh.userData = { isRoomBoundary: true };
+            roomMesh.visible = false; // Hidden by default
             roomMesh.position.copy(center);
             roomMesh.visible = isVisible;
             
@@ -99,10 +112,13 @@ export class PhysicsManager {
                 visible: isVisible
             });
             const roomWireframe = new THREE.LineSegments(edges, edgeMat);
+            roomWireframe.name = "roomBoundaryWireframe";
+            roomWireframe.userData = { isRoomBoundary: true };
             roomMesh.add(roomWireframe);
             
             // Add it to the main mesh so it renders
             mesh.add(roomMesh);
+            mesh.userData.roomBoundaryMesh = roomMesh;
             // --------------------------------
 
             this.world.addBody(body);
@@ -121,7 +137,10 @@ export class PhysicsManager {
         const bbox = geometry.boundingBox;
         const size = new THREE.Vector3();
         bbox.getSize(size);
-        const shape = new CANNON.Box(new CANNON.Vec3(size.x/2, size.y/2, size.z/2));
+        const hx = Math.max(size.x / 2, 0.01);
+        const hy = Math.max(size.y / 2, 0.01);
+        const hz = Math.max(size.z / 2, 0.01);
+        const shape = new CANNON.Box(new CANNON.Vec3(hx, hy, hz));
 
         const mass = isMovable ? 1 : 0; // mass 0 makes the object completely static (like the floor)
 
@@ -133,8 +152,28 @@ export class PhysicsManager {
             quaternion: new CANNON.Quaternion(mesh.quaternion.x, mesh.quaternion.y, mesh.quaternion.z, mesh.quaternion.w)
         });
 
-        // Add damping so things eventually come to rest and feel less chaotic
+        // CANNON-ES FIX: Cannon-es only supports Sphere-vs-Trimesh (Box-vs-Trimesh is unimplemented).
+        // Add corner & center Sphere probes within the bounding box envelope so objects collide
+        // and rest solidly on room surfaces (tables, desks, floors) from any orientation!
         if (isMovable) {
+            const r = Math.min(hx, hy, hz) * 0.85;
+            const ox = Math.max(0, hx - r);
+            const oy = Math.max(0, hy - r);
+            const oz = Math.max(0, hz - r);
+
+            // Add corner probes
+            for (const sx of [-1, 1]) {
+                for (const sy of [-1, 1]) {
+                    for (const sz of [-1, 1]) {
+                        body.addShape(new CANNON.Sphere(r), new CANNON.Vec3(sx * ox, sy * oy, sz * oz));
+                    }
+                }
+            }
+            // Add top and bottom face center probes for solid resting on surfaces
+            body.addShape(new CANNON.Sphere(r), new CANNON.Vec3(0, -oy, 0));
+            body.addShape(new CANNON.Sphere(r), new CANNON.Vec3(0, oy, 0));
+            body.addShape(new CANNON.Sphere(r), new CANNON.Vec3(0, 0, 0));
+
             body.linearDamping = 0.7; // Increased from 0.4 to slow down falls slightly
             body.angularDamping = 0.7;
         }

@@ -104,6 +104,8 @@ export class VRSessionManager {
         const buttonsToClone = [
             'toggle-camera-btn',
             'toggle-interaction-btn',
+            'toggle-labels-btn',
+            'toggle-hull-btn',
             'toggle-physics-btn',
             'toggle-vc-btn',
             'vc-export-btn',
