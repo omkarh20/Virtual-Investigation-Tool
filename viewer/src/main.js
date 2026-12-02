@@ -42,7 +42,7 @@ function initRenderer() {
     // 1. Scene, Camera, Renderer
     const scene = new THREE.Scene();
     const applySceneTheme = (themeName) => {
-        scene.background = new THREE.Color(themeName === 'light' ? 0xe9e2d4 : 0x0b1215);
+        scene.background = new THREE.Color(themeName === 'light' ? 0xdce6f4 : 0x0b1215);
     };
     applySceneTheme(getTheme());
 
@@ -162,7 +162,7 @@ function initRenderer() {
         50,
         50,
         getTheme() === 'light' ? 0x5c7cfa : 0x4f46e5,
-        getTheme() === 'light' ? 0xc7bca7 : 0x334155
+        getTheme() === 'light' ? 0xb8c7dc : 0x334155
     );
     gridHelper.position.y = -0.01; // slightly below 0 to avoid z-fighting
     scene.add(gridHelper);
@@ -177,7 +177,7 @@ function initRenderer() {
             50,
             50,
             nextTheme === 'light' ? 0x5c7cfa : 0x4f46e5,
-            nextTheme === 'light' ? 0xc7bca7 : 0x334155
+            nextTheme === 'light' ? 0xb8c7dc : 0x334155
         );
         gridHelper.position.y = -0.01;
         gridHelper.visible = wasVisible;
