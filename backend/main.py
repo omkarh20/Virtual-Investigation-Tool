@@ -17,11 +17,12 @@ import warnings
 warnings.filterwarnings("ignore", category=UserWarning, module=".*tiny_vit_sam.*")
 warnings.filterwarnings("ignore", category=UserWarning, module="segment_anything.*")
 
-from runners.colmap_sparse import run_colmap_pipeline
+from runners.colmap_sparse import run_colmap_pipeline, run_colmap_sparse
 from runners.colmap_dense import run_colmap_dense
 from runners.train_3dgs import run_3dgs_training
 from vr_exporter import process_vr_export
 from runners.mesh_pipeline import run_unsegmented_mesh_pipeline, run_mesh_segmentation_pipeline
+from runners.preprocessor import process_inputs
 
 from fastapi import FastAPI, File, UploadFile, WebSocket, WebSocketDisconnect, Form, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware

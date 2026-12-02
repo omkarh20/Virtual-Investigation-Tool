@@ -435,6 +435,15 @@ function initRenderer() {
     }
   });
 
+  window.addEventListener('sceneLoaded', (e) => {
+    const center = e.detail.center;
+    if (center && orbitControls) {
+        orbitControls.target.copy(center);
+        orbitControls.update();
+        camera.lookAt(center);
+    }
+  });
+
   // Setup alignment start hook
   sceneBuilder.onAlignmentStart = () => {
     window.cameraCollisionEnabled = false;
@@ -459,7 +468,7 @@ function initRenderer() {
 
     // 8. Virtual Camera Manager
     const vcManager = new VirtualCameraManager(scene, camera, renderer, transformControls, orbitControls);
-    sceneBuilder.setVirtualCameraManager(vcManager);
+    // sceneBuilder.setVirtualCameraManager(vcManager);
 
     // 8.1 Setup Scene Alignment Rotations
     const rotations = [
