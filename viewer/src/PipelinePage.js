@@ -757,9 +757,9 @@ export function initPipelinePage() {
         if (sectionIds.length === 0) return;
 
         const wrapper = document.createElement('div');
-        wrapper.style.cssText = 'background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 16px;';
+        wrapper.style.cssText = 'background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 16px;';
         const title = document.createElement('p');
-        title.style.cssText = 'color: #9ca3af; font-size: 0.8rem; margin: 0 0 12px 0; text-transform: uppercase; letter-spacing: 0.05em;';
+        title.style.cssText = 'color: var(--text-muted); font-size: 0.8rem; margin: 0 0 12px 0; text-transform: uppercase; letter-spacing: 0.05em;';
         title.textContent = 'Settings for next phase (edit before continuing)';
         wrapper.appendChild(title);
 
@@ -899,9 +899,6 @@ export function initPipelinePage() {
                 plyBtn.target = '_blank';
                 plyBtn.className = 'btn btn-secondary';
                 plyBtn.innerHTML = '⬇ Download Labelled PLY';
-                plyBtn.style.background = 'rgba(255,255,255,0.1)';
-                plyBtn.style.border = '1px solid rgba(255,255,255,0.2)';
-                plyBtn.style.color = 'white';
                 resultsList.appendChild(plyBtn);
 
                 const zipBtn = document.createElement('a');
@@ -909,9 +906,6 @@ export function initPipelinePage() {
                 zipBtn.target = '_blank';
                 zipBtn.className = 'btn btn-secondary';
                 zipBtn.innerHTML = '⬇ Download Segmentation ZIP';
-                zipBtn.style.background = 'rgba(255,255,255,0.1)';
-                zipBtn.style.border = '1px solid rgba(255,255,255,0.2)';
-                zipBtn.style.color = 'white';
                 resultsList.appendChild(zipBtn);
 
                 const viewSegBtn = document.createElement('button');
@@ -930,9 +924,6 @@ export function initPipelinePage() {
                 btn.target = '_blank';
                 btn.className = 'btn btn-secondary';
                 btn.innerHTML = `⬇ Download ${label}`;
-                btn.style.background = 'rgba(255,255,255,0.1)';
-                btn.style.border = '1px solid rgba(255,255,255,0.2)';
-                btn.style.color = 'white';
                 resultsList.appendChild(btn);
             }
         });
