@@ -104,11 +104,46 @@ class PLYReader:
                     self.data[elem_name][prop_name] = np.array(elem_data[prop_name])
 
 
+_PLY_TYPE_MAP = {
+    "double": ("double", "f8"),
+    "f8": ("double", "f8"),
+    "float64": ("double", "f8"),
+    "float": ("float", "f4"),
+    "f4": ("float", "f4"),
+    "float32": ("float", "f4"),
+    "uint": ("uint", "u4"),
+    "u4": ("uint", "u4"),
+    "uint32": ("uint", "u4"),
+    "int": ("int", "i4"),
+    "i4": ("int", "i4"),
+    "int32": ("int", "i4"),
+    "ushort": ("ushort", "u2"),
+    "u2": ("ushort", "u2"),
+    "uint16": ("ushort", "u2"),
+    "short": ("short", "i2"),
+    "i2": ("short", "i2"),
+    "int16": ("short", "i2"),
+    "uchar": ("uchar", "u1"),
+    "u1": ("uchar", "u1"),
+    "uint8": ("uchar", "u1"),
+    "char": ("char", "i1"),
+    "i1": ("char", "i1"),
+    "int8": ("char", "i1"),
+}
+
+
 class PLYWriter:
     def __init__(self, path, elements_info, data):
         self.path = path
         self.elements_info = elements_info
         self.data = data
+
+    @staticmethod
+    def _resolve_dtype(name, dtype):
+        key = str(dtype).lstrip("<>=")
+        if key not in _PLY_TYPE_MAP:
+            raise ValueError(f"Unsupported PLY property dtype {dtype!r} for property {name!r}")
+        return _PLY_TYPE_MAP[key]
 
     def write(self, is_binary=True, is_little_endian=True):
         with open(self.path, "wb") as f:
@@ -127,7 +162,8 @@ class PLYWriter:
                 count = len(self.data[elem_name][first_prop])
                 f.write(f"element {elem_name} {count}\n".encode("utf-8"))
                 for name, dtype in elem_info["properties"]:
-                    f.write(f"property {dtype} {name}\n".encode("utf-8"))
+                    ply_dtype, _ = self._resolve_dtype(name, dtype)
+                    f.write(f"property {ply_dtype} {name}\n".encode("utf-8"))
 
             f.write(b"end_header\n")
             if is_binary:
@@ -137,24 +173,20 @@ class PLYWriter:
         endian = "<" if is_little_endian else ">"
 
         for elem_name, elem_info in self.elements_info.items():
-            first_prop = next(iter(elem_info["properties"]))[0]
+            props = elem_info["properties"]
+            first_prop = next(iter(props))[0]
             n_items = len(self.data[elem_name][first_prop])
+            if n_items == 0:
+                continue
 
-            for i in range(n_items):
-                for name, dtype in elem_info["properties"]:
-                    val = self.data[elem_name][name][i]
-                    if dtype == "double":
-                        f.write(struct.pack(endian + "d", float(val)))
-                    elif dtype == "float":
-                        f.write(struct.pack(endian + "f", float(val)))
-                    elif dtype == "uint":
-                        f.write(struct.pack(endian + "I", int(val)))
-                    elif dtype == "int":
-                        f.write(struct.pack(endian + "i", int(val)))
-                    elif dtype == "uchar":
-                        f.write(struct.pack(endian + "B", int(val)))
-                    elif dtype == "char":
-                        f.write(struct.pack(endian + "b", int(val)))
+            np_fields = [
+                (name, endian + self._resolve_dtype(name, dtype)[1])
+                for name, dtype in props
+            ]
+            arr = np.empty(n_items, dtype=np_fields)
+            for name, _ in props:
+                arr[name] = self.data[elem_name][name]
+            arr.tofile(f)
 
 
 def build_camera_lookup(cameras):
