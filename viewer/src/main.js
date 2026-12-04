@@ -18,8 +18,10 @@ import { initHomePage } from './HomePage.js';
 import { initJobsPage } from './JobsPage.js';
 import { initOutputsPage } from './OutputsPage.js';
 import { initPipelinePage } from './PipelinePage.js';
+import { initTheme, getTheme } from './theme.js';
 
-// ── Page controllers (always initialised — they attach listeners, not DOM) ──
+// ── Theme & Page controllers ─────────────────────────────────────────────────
+initTheme();
 initHomePage();
 initJobsPage();
 initOutputsPage();
@@ -39,7 +41,10 @@ function initRenderer() {
 
     // 1. Scene, Camera, Renderer
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0b1215);
+    const applySceneTheme = (themeName) => {
+        scene.background = new THREE.Color(themeName === 'light' ? 0xdce6f4 : 0x0b1215);
+    };
+    applySceneTheme(getTheme());
 
     const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.2, 1000);
     camera.position.set(0, 1.5, 3);
@@ -153,16 +158,40 @@ function initRenderer() {
     scene.add(transformControls.getHelper());
 
     // Grid Helper (optional, active by default)
-    const gridHelper = new THREE.GridHelper(50, 50, 0x4f46e5, 0x334155);
+    let gridHelper = new THREE.GridHelper(
+        50,
+        50,
+        getTheme() === 'light' ? 0x5c7cfa : 0x4f46e5,
+        getTheme() === 'light' ? 0xb8c7dc : 0x334155
+    );
     gridHelper.position.y = -0.01; // slightly below 0 to avoid z-fighting
     scene.add(gridHelper);
 
+    window.addEventListener('theme:change', (ev) => {
+        const nextTheme = ev.detail?.theme || getTheme();
+        applySceneTheme(nextTheme);
+        const wasVisible = gridHelper.visible;
+        scene.remove(gridHelper);
+        gridHelper.dispose();
+        gridHelper = new THREE.GridHelper(
+            50,
+            50,
+            nextTheme === 'light' ? 0x5c7cfa : 0x4f46e5,
+            nextTheme === 'light' ? 0xb8c7dc : 0x334155
+        );
+        gridHelper.position.y = -0.01;
+        gridHelper.visible = wasVisible;
+        scene.add(gridHelper);
+        if (vcManager) vcManager.gridHelper = gridHelper;
+    });
+
     const toggleGridBtn = document.getElementById('toggle-grid-btn');
     if (toggleGridBtn) {
+        toggleGridBtn.classList.toggle('active', gridHelper.visible);
         toggleGridBtn.addEventListener('click', () => {
             gridHelper.visible = !gridHelper.visible;
             toggleGridBtn.innerText = `Grid: ${gridHelper.visible ? 'ON' : 'OFF'}`;
-            toggleGridBtn.style.backgroundColor = gridHelper.visible ? '#2563eb' : '#4b5563';
+            toggleGridBtn.classList.toggle('active', gridHelper.visible);
         });
     }
 
@@ -173,7 +202,7 @@ function initRenderer() {
         toggleMeshBtn.addEventListener('click', () => {
             window.roomMeshVisible = !window.roomMeshVisible;
             toggleMeshBtn.innerText = `Room Mesh: ${window.roomMeshVisible ? 'ON' : 'OFF'}`;
-            toggleMeshBtn.style.backgroundColor = window.roomMeshVisible ? '#2563eb' : '#4b5563';
+            toggleMeshBtn.classList.toggle('active', window.roomMeshVisible);
 
             // Toggle visibility of the room hitbox(es) and child boundary meshes
             for (const [id, hitbox] of sceneBuilder.hitboxes.entries()) {
@@ -197,10 +226,11 @@ function initRenderer() {
     window.splatsVisible = true;
     const toggleSplatBtn = document.getElementById('toggle-splat-btn');
     if (toggleSplatBtn) {
+        toggleSplatBtn.classList.toggle('active', window.splatsVisible);
         toggleSplatBtn.addEventListener('click', () => {
             window.splatsVisible = !window.splatsVisible;
             toggleSplatBtn.innerText = `Splat Model: ${window.splatsVisible ? 'ON' : 'OFF'}`;
-            toggleSplatBtn.style.backgroundColor = window.splatsVisible ? '#2563eb' : '#4b5563';
+            toggleSplatBtn.classList.toggle('active', window.splatsVisible);
 
             for (const splat of sceneBuilder.segments.values()) {
                 splat.visible = window.splatsVisible;
@@ -404,7 +434,7 @@ function initRenderer() {
         toggleNavAreaBtn.addEventListener('click', () => {
             navAreaVisible = !navAreaVisible;
             toggleNavAreaBtn.innerText = `Grid Nav: ${navAreaVisible ? 'ON' : 'OFF'}`;
-            toggleNavAreaBtn.style.backgroundColor = navAreaVisible ? '#2563eb' : '#4b5563';
+            toggleNavAreaBtn.classList.toggle('active', navAreaVisible);
 
             if (navAreaVisible) {
                 generateNavigationGrid();

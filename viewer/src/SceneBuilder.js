@@ -828,7 +828,7 @@ export class SceneBuilder {
             }
 
             const name = document.createElement('span');
-            name.style.color = 'white';
+            name.style.color = 'var(--text-main)';
             name.style.fontSize = '0.9rem';
             name.innerText = segment.label || `Segment ${segment.id}`;
             
@@ -849,7 +849,7 @@ export class SceneBuilder {
             eyeBtn.style.background = 'none';
             eyeBtn.style.border = 'none';
             eyeBtn.style.cursor = 'pointer';
-            eyeBtn.style.color = '#cbd5e1';
+            eyeBtn.style.color = 'var(--text-secondary)';
             eyeBtn.style.padding = '2px 4px';
             eyeBtn.style.display = 'flex';
             eyeBtn.style.alignItems = 'center';
@@ -920,7 +920,7 @@ export class SceneBuilder {
             }
 
             const name = document.createElement('span');
-            name.style.color = 'white';
+            name.style.color = 'var(--text-main)';
             name.style.fontSize = '0.9rem';
             let labelName = labelMap[labelId] || labelMap[String(labelId)];
             if (!labelName) {
@@ -936,7 +936,7 @@ export class SceneBuilder {
             eyeBtn.style.background = 'none';
             eyeBtn.style.border = 'none';
             eyeBtn.style.cursor = 'pointer';
-            eyeBtn.style.color = '#cbd5e1';
+            eyeBtn.style.color = 'var(--text-secondary)';
             eyeBtn.style.padding = '2px 4px';
             eyeBtn.style.display = 'flex';
             eyeBtn.style.alignItems = 'center';

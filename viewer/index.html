@@ -8,6 +8,16 @@
   <meta name="description"
     content="VoteSplat — 3D Gaussian Splatting reconstruction, open-vocabulary segmentation, and interactive 3D inspection." />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('vit_theme');
+        if (t === 'light' || t === 'dark') {
+          document.documentElement.setAttribute('data-theme', t);
+        }
+      } catch (e) {}
+    })();
+  </script>
   <style>
     .rect-select-svg {
       position: absolute;
@@ -66,6 +76,12 @@
       </nav>
 
       <div class="sidebar-footer">
+        <button class="sidebar-link sidebar-theme-toggle" id="sidebar-theme-btn" type="button" title="Switch Theme">
+          <span class="theme-icon-slot" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+          </span>
+          <span>Light Theme</span>
+        </button>
         <button class="sidebar-link" data-route="settings" id="nav-settings-btn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span>Settings</span>
@@ -85,11 +101,64 @@
           <!-- Header / Branding -->
           <header class="home-header">
             <div class="home-header-text">
-              <h1 class="home-title">VoteSplat</h1>
+              <div class="home-title-row">
+                <span class="home-title-mark" aria-hidden="true">
+                  <svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+                    <polygon points="16,3 22,6.5 22,13.5 16,17 10,13.5 10,6.5" fill="currentColor" fill-opacity="0.14"/>
+                    <polyline points="10,6.5 16,10 22,6.5"/><line x1="16" y1="10" x2="16" y2="17"/>
+                    <polygon points="9,15 15,18.5 15,25.5 9,29 3,25.5 3,18.5" fill="currentColor" fill-opacity="0.1"/>
+                    <polyline points="3,18.5 9,22 15,18.5"/><line x1="9" y1="22" x2="9" y2="29"/>
+                    <polygon points="23,15 29,18.5 29,25.5 23,29 17,25.5 17,18.5" fill="currentColor" fill-opacity="0.22"/>
+                    <polyline points="17,18.5 23,22 29,18.5"/><line x1="23" y1="22" x2="23" y2="29"/>
+                  </svg>
+                </span>
+                <h1 class="home-title">VoteSplat</h1>
+              </div>
               <p class="home-subtitle">3D Gaussian Reconstruction &amp; Open-Vocabulary Segmentation</p>
             </div>
             <div class="home-header-visual" aria-hidden="true">
-              <img src="/placeholders/home_hero.png" alt="VoteSplat 3D reconstruction preview" />
+              <svg class="hero-pointcloud-svg" viewBox="0 0 360 110" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <radialGradient id="heroGlow" cx="72%" cy="55%" r="55%">
+                    <stop offset="0%" style="stop-color: var(--hero-splat-1, currentColor); stop-opacity: 0.24"/>
+                    <stop offset="60%" style="stop-color: var(--hero-splat-2, currentColor); stop-opacity: 0.08"/>
+                    <stop offset="100%" style="stop-color: var(--hero-splat-1, currentColor); stop-opacity: 0"/>
+                  </radialGradient>
+                </defs>
+                <rect width="360" height="110" fill="url(#heroGlow)"/>
+                <!-- Stylized 3DGS point-cloud villa silhouette -->
+                <g stroke-linecap="round">
+                  <path d="M90 88 L145 50 L215 44 L290 22 L342 44 L342 94 L90 94 Z" stroke="var(--hero-splat-1, currentColor)" stroke-opacity="0.24" stroke-width="1.2" fill="var(--hero-splat-1, currentColor)" fill-opacity="0.06"/>
+                  <path d="M168 94 V64 C168 54 184 54 184 64 V94 M200 94 V61 C200 50 218 50 218 61 V94 M234 94 V58 C234 46 254 46 254 58 V94 M270 94 V55 C270 42 292 42 292 55 V94" stroke="var(--hero-splat-2, currentColor)" stroke-opacity="0.38" stroke-width="1.4"/>
+                  <path d="M225 44 L290 18 L346 42" stroke="var(--hero-splat-1, currentColor)" stroke-opacity="0.48" stroke-width="1.6"/>
+                  <path d="M150 48 L215 36 L265 44" stroke="var(--hero-splat-3, currentColor)" stroke-opacity="0.35" stroke-width="1.3"/>
+                </g>
+                <g fill="var(--hero-splat-1, currentColor)">
+                  <circle cx="118" cy="82" r="1.4" fill-opacity="0.45"/><circle cx="132" cy="76" r="1.8" fill-opacity="0.55"/>
+                  <circle cx="148" cy="64" r="1.5" fill-opacity="0.6"/><circle cx="158" cy="54" r="2" fill-opacity="0.65"/>
+                  <circle cx="176" cy="48" r="1.6" fill-opacity="0.7"/><circle cx="192" cy="44" r="1.8" fill-opacity="0.65"/>
+                  <circle cx="209" cy="41" r="2.1" fill-opacity="0.75"/><circle cx="226" cy="39" r="1.7" fill-opacity="0.7"/>
+                  <circle cx="244" cy="34" r="2.2" fill-opacity="0.8"/><circle cx="262" cy="28" r="1.9" fill-opacity="0.85"/>
+                  <circle cx="280" cy="22" r="2.3" fill-opacity="0.9"/><circle cx="294" cy="20" r="2.1" fill-opacity="0.85"/>
+                  <circle cx="312" cy="28" r="1.8" fill-opacity="0.8"/><circle cx="328" cy="36" r="2" fill-opacity="0.75"/>
+                  <circle cx="342" cy="46" r="1.6" fill-opacity="0.65"/><circle cx="102" cy="90" r="1.2" fill-opacity="0.35"/>
+                  <circle cx="80" cy="92" r="1.1" fill-opacity="0.25"/><circle cx="62" cy="94" r="1" fill-opacity="0.2"/>
+                </g>
+                <g fill="var(--hero-splat-2, currentColor)">
+                  <circle cx="166" cy="72" r="1.7" fill-opacity="0.6"/><circle cx="186" cy="68" r="1.9" fill-opacity="0.68"/>
+                  <circle cx="210" cy="64" r="2.1" fill-opacity="0.75"/><circle cx="236" cy="58" r="1.8" fill-opacity="0.78"/>
+                  <circle cx="260" cy="52" r="2.2" fill-opacity="0.82"/><circle cx="286" cy="46" r="2.3" fill-opacity="0.88"/>
+                  <circle cx="310" cy="54" r="1.9" fill-opacity="0.75"/><circle cx="330" cy="64" r="1.8" fill-opacity="0.7"/>
+                  <circle cx="290" cy="34" r="1.5" fill-opacity="0.85"/><circle cx="270" cy="36" r="1.4" fill-opacity="0.75"/>
+                </g>
+                <g fill="var(--hero-splat-3, currentColor)">
+                  <circle cx="198" cy="84" r="1.6" fill-opacity="0.55"/><circle cx="222" cy="80" r="2" fill-opacity="0.68"/>
+                  <circle cx="248" cy="78" r="2.2" fill-opacity="0.75"/><circle cx="274" cy="74" r="2" fill-opacity="0.82"/>
+                  <circle cx="300" cy="72" r="2.1" fill-opacity="0.78"/><circle cx="324" cy="78" r="1.7" fill-opacity="0.68"/>
+                  <circle cx="250" cy="44" r="1.6" fill-opacity="0.7"/><circle cx="228" cy="52" r="1.5" fill-opacity="0.65"/>
+                  <circle cx="316" cy="42" r="1.6" fill-opacity="0.8"/><circle cx="336" cy="56" r="1.5" fill-opacity="0.65"/>
+                </g>
+              </svg>
             </div>
           </header>
 
@@ -598,7 +667,56 @@
               <p class="page-subheading">Local browser preferences for VoteSplat.</p>
             </div>
           </div>
-          <div class="panel-card" style="max-width: 640px;">
+          <div class="panel-card" style="max-width: 720px; margin-bottom: 18px;">
+            <div class="panel-header" style="margin-bottom: 12px;">
+              <h2 class="panel-title">Appearance &amp; Theme</h2>
+            </div>
+            <p style="font-size: 0.84rem; color: var(--text-secondary); margin: 0 0 14px;">
+              Choose the interface and 3D viewer theme. Changes apply immediately and are saved in your browser.
+            </p>
+            <div class="theme-picker-grid" role="group" aria-label="Viewer theme selection">
+              <button type="button" class="theme-option-card active" data-theme-choice="dark" aria-pressed="true">
+                <div class="theme-preview theme-preview-dark" aria-hidden="true">
+                  <div class="tp-sidebar"></div>
+                  <div class="tp-body">
+                    <div class="tp-bar"></div>
+                    <div class="tp-cards"><span></span><span></span><span></span></div>
+                    <div class="tp-panel"></div>
+                  </div>
+                </div>
+                <div class="theme-option-meta">
+                  <div class="theme-option-title">
+                    <span>Dark Workstation</span>
+                    <span class="theme-active-badge">Active</span>
+                  </div>
+                  <p class="theme-option-desc">Charcoal &amp; deep teal low-glare studio theme.</p>
+                </div>
+              </button>
+
+              <button type="button" class="theme-option-card" data-theme-choice="light" aria-pressed="false">
+                <div class="theme-preview theme-preview-light" aria-hidden="true">
+                  <div class="tp-sidebar"></div>
+                  <div class="tp-body">
+                    <div class="tp-bar"></div>
+                    <div class="tp-cards"><span></span><span></span><span></span></div>
+                    <div class="tp-panel"></div>
+                  </div>
+                </div>
+                <div class="theme-option-meta">
+                  <div class="theme-option-title">
+                    <span>Light Studio</span>
+                    <span class="theme-active-badge">Active</span>
+                  </div>
+                  <p class="theme-option-desc">Navy sidebar, warm beige cards, and soft pastel accents.</p>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <div class="panel-card" style="max-width: 720px;">
+            <div class="panel-header" style="margin-bottom: 12px;">
+              <h2 class="panel-title">Backend Connection</h2>
+            </div>
             <div class="config-field">
               <label for="setting-backend-port">Backend Port (default: 8000)</label>
               <input type="number" id="setting-backend-port" class="vs-input" value="8000" />
@@ -638,6 +756,7 @@
         <button id="load-file-btn" class="renderer-top-btn renderer-top-btn-accent">Load .ply</button>
         <input type="file" id="file-input" accept=".ply,.spz,.splat" style="display: none;">
         <button id="enter-vr-btn" class="renderer-top-btn" disabled style="display: none;">VR Mode</button>
+        <button id="renderer-theme-btn" class="renderer-top-btn" type="button" title="Toggle Viewer Theme">Theme: Dark</button>
         <button id="toggle-panels-btn" class="renderer-top-btn" title="Toggle Side Panels">Panels</button>
       </div>
     </header>
@@ -760,9 +879,8 @@
       <div class="menu-card" style="gap: 10px;">
         <h3 class="menu-card-title">Markers</h3>
         <button id="vc-place-mode-btn" class="primary-btn" style="width: 100%; background-color: var(--bg-surface);">Mode: Adjust Markers</button>
-        <div id="vc-poi-list"
-          style="max-height: 220px; min-height: 76px; overflow-y: auto; background: rgba(0,0,0,0.24); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 8px;">
-          <p style="font-size: 0.78rem; color: var(--text-muted); text-align: center; margin: 6px 0;">No markers placed.</p>
+        <div id="vc-poi-list" class="vc-poi-list">
+          <p class="vc-poi-empty">No markers placed.</p>
         </div>
       </div>
 

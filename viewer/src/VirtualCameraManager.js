@@ -97,7 +97,7 @@ export class VirtualCameraManager {
 
         this.vcToggleBtn.addEventListener('click', () => {
             this.active = !this.active;
-            this.vcToggleBtn.style.backgroundColor = this.active ? '#2563eb' : '#4b5563';
+            this.vcToggleBtn.classList.toggle('active', this.active);
             this.vcPanel.style.display = this.active ? 'block' : 'none';
 
             if (!this.active) {
@@ -310,7 +310,7 @@ export class VirtualCameraManager {
 
     updatePlaceModeUI() {
         if (!this.placeModeBtn) return;
-        this.placeModeBtn.style.backgroundColor = this.placeMode ? '#2563eb' : '#4b5563';
+        this.placeModeBtn.classList.toggle('active', this.placeMode);
         this.placeModeBtn.innerText = this.placeMode ? '⊕ Mode: Place Markers' : '✎ Mode: Adjust Markers';
     }
 
@@ -318,7 +318,7 @@ export class VirtualCameraManager {
         if (!this.poiListContainer) return;
 
         if (this.pois.length === 0) {
-            this.poiListContainer.innerHTML = '<p style="font-size: 0.8rem; color: #cbd5e1; text-align: center; margin: 5px 0;">No markers placed.</p>';
+            this.poiListContainer.innerHTML = '<p class="vc-poi-empty">No markers placed.</p>';
             return;
         }
 
@@ -327,9 +327,7 @@ export class VirtualCameraManager {
             const isSelected = this.transformControls.object === poi;
 
             const container = document.createElement('div');
-            container.style.backgroundColor = isSelected ? 'rgba(255,255,255,0.15)' : 'rgba(255,255,255,0.05)';
-            container.style.borderRadius = '3px';
-            container.style.marginBottom = '4px';
+            container.className = `vc-poi-card${isSelected ? ' selected' : ''}`;
 
             const row = document.createElement('div');
             row.style.display = 'flex';
@@ -349,7 +347,7 @@ export class VirtualCameraManager {
             const label = document.createElement('span');
             label.innerText = `Marker ${index + 1} (${poi.position.x.toFixed(1)}, ${poi.position.y.toFixed(1)}, ${poi.position.z.toFixed(1)})`;
             label.style.fontSize = '0.8rem';
-            label.style.color = '#cbd5e1';
+            label.style.color = 'var(--text-main)';
 
             const delBtn = document.createElement('button');
             delBtn.innerText = '✕';
@@ -376,7 +374,7 @@ export class VirtualCameraManager {
                 sliderLabel.style.display = 'flex';
                 sliderLabel.style.justifyContent = 'space-between';
                 sliderLabel.style.fontSize = '0.75rem';
-                sliderLabel.style.color = '#cbd5e1';
+                sliderLabel.style.color = 'var(--text-secondary)';
                 
                 const currentDist = (poi.userData && poi.userData.standoff !== null) ? poi.userData.standoff : 2.5;
                 const distValueSpan = document.createElement('span');
@@ -416,7 +414,7 @@ export class VirtualCameraManager {
                 gizmoContainer.style.justifyContent = 'space-between';
                 gizmoContainer.style.alignItems = 'center';
                 gizmoContainer.style.fontSize = '0.75rem';
-                gizmoContainer.style.color = '#cbd5e1';
+                gizmoContainer.style.color = 'var(--text-secondary)';
                 gizmoContainer.style.marginTop = '8px';
 
                 const gizmoLabel = document.createElement('span');
@@ -424,9 +422,9 @@ export class VirtualCameraManager {
 
                 const gizmoBtn = document.createElement('button');
                 gizmoBtn.innerText = this.transformControls.getMode() === 'rotate' ? 'Rotate' : 'Translate';
-                gizmoBtn.style.backgroundColor = 'rgba(255,255,255,0.1)';
-                gizmoBtn.style.border = '1px solid #4b5563';
-                gizmoBtn.style.color = 'white';
+                gizmoBtn.style.backgroundColor = 'var(--bg-surface)';
+                gizmoBtn.style.border = '1px solid var(--border-default)';
+                gizmoBtn.style.color = 'var(--text-main)';
                 gizmoBtn.style.padding = '2px 8px';
                 gizmoBtn.style.borderRadius = '3px';
                 gizmoBtn.style.cursor = 'pointer';
@@ -450,7 +448,7 @@ export class VirtualCameraManager {
                 countContainer.style.justifyContent = 'space-between';
                 countContainer.style.alignItems = 'center';
                 countContainer.style.fontSize = '0.75rem';
-                countContainer.style.color = '#cbd5e1';
+                countContainer.style.color = 'var(--text-secondary)';
                 countContainer.style.marginTop = '8px';
                 
                 const countLabel = document.createElement('span');
@@ -462,9 +460,9 @@ export class VirtualCameraManager {
                 countInputBox.max = '1000';
                 countInputBox.value = poi.userData.cameraCount || 0;
                 countInputBox.style.width = '60px';
-                countInputBox.style.backgroundColor = 'rgba(0,0,0,0.3)';
-                countInputBox.style.border = '1px solid #4b5563';
-                countInputBox.style.color = 'white';
+                countInputBox.style.backgroundColor = 'var(--bg-input)';
+                countInputBox.style.border = '1px solid var(--border-default)';
+                countInputBox.style.color = 'var(--text-main)';
                 countInputBox.style.padding = '2px 4px';
                 countInputBox.style.borderRadius = '3px';
 
@@ -498,7 +496,7 @@ export class VirtualCameraManager {
                 objContainer.style.justifyContent = 'space-between';
                 objContainer.style.alignItems = 'center';
                 objContainer.style.fontSize = '0.75rem';
-                objContainer.style.color = '#cbd5e1';
+                objContainer.style.color = 'var(--text-secondary)';
                 objContainer.style.marginTop = '8px';
                 
                 const objLabel = document.createElement('span');
@@ -509,9 +507,9 @@ export class VirtualCameraManager {
                 objInputBox.placeholder = 'e.g. knife, shoe';
                 objInputBox.value = poi.userData.objects || '';
                 objInputBox.style.width = '100px';
-                objInputBox.style.backgroundColor = 'rgba(0,0,0,0.3)';
-                objInputBox.style.border = '1px solid #4b5563';
-                objInputBox.style.color = 'white';
+                objInputBox.style.backgroundColor = 'var(--bg-input)';
+                objInputBox.style.border = '1px solid var(--border-default)';
+                objInputBox.style.color = 'var(--text-main)';
                 objInputBox.style.padding = '2px 4px';
                 objInputBox.style.borderRadius = '3px';
 
@@ -534,7 +532,7 @@ export class VirtualCameraManager {
                 previewContainer.style.justifyContent = 'space-between';
                 previewContainer.style.alignItems = 'center';
                 previewContainer.style.fontSize = '0.75rem';
-                previewContainer.style.color = '#cbd5e1';
+                previewContainer.style.color = 'var(--text-secondary)';
                 previewContainer.style.marginTop = '8px';
                 
                 const previewLabel = document.createElement('span');
