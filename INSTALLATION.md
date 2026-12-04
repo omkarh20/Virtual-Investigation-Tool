@@ -47,13 +47,18 @@ The `requirements.txt` installs the following key components:
 * **`numpy`, `plyfile`, `trimesh`, `opencv-python`**: Essential libraries for image processing and manipulating 3D point cloud data.
 * **`torch`, `ultralytics`, `segment-anything-hq`, `timm`, `CLIP`**: Machine learning libraries for running the semantic segmentation pipeline (YOLO & SAM HQ).
 
-### Running the Server
+### Running the Server (or Headless CLI)
 Once installed, you can start the development server by running:
 
 ```bash
 uvicorn main:app --reload
 ```
 The server should start running at `http://localhost:8000`.
+
+Alternatively, you can run the pipeline directly from the command line without starting the web server:
+```bash
+python cli.py --help
+```
 
 ---
 

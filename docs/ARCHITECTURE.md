@@ -36,10 +36,17 @@ Hash-based SPA (`router.js`) with a persistent workspace sidebar and full-viewpo
 
 - **`HomePage.js` (`#/`):** Action cards, recent jobs table, pipeline overview, live system status.
 - **`JobsPage.js` (`#/jobs`):** Searchable/filterable job management table with stage & progress indicators.
-- **`PipelinePage.js` (`#/pipeline/:id`):** Grouped pipeline configuration (Full & Advanced modes), live WebSocket progress stepper, elapsed timer, logs, and file tree.
+- **`PipelinePage.js` (`#/pipeline/:id`):** Grouped pipeline configuration (Full & Advanced modes, with phase-filtered settings in Advanced Mode), live WebSocket progress stepper, elapsed timer, logs, and file tree.
 - **`OutputsPage.js` (`#/outputs`):** Output browser for generated PLYs, segmentation ZIPs, engine bundles, and file trees.
 - **`main.js` + `SceneBuilder.js` (`#/renderer`):** Three.js + SparkRenderer scene loader, semantic label coloring, unified `Move / Rotate / Scale` `TransformControls`, rectangular region deletion, global `Undo` (`Ctrl+Z`), and `FPSControls`.
 - **`PhysicsManager.js`:** `cannon-es` rigid-body physics simulation (static room trimesh + dynamic object probes).
-- **`VirtualCameraManager.js`:** Interactive POI marker placement, frustum previews, and multi-view capture/segmentation.
+- **`VirtualCameraManager.js`:** Interactive POI marker placement, frustum previews, per-camera `Translate` / `Rotate` gizmo transforms, and multi-view capture/submission to segmentation.
 - **`VRSessionManager.js`:** WebXR session and controller interaction for Meta Quest.
+
+---
+
+## 4. Headless CLI & Evaluation
+
+- **`backend/cli.py`:** Standalone CLI entry point that executes the same modular `runners/` pipeline (`colmap`, `dense`, `3dgs`, `segment`, `export`) without starting the FastAPI server.
+- **`eval/`:** Self-contained benchmark evaluation suite (`evaluate_lerf_ovs_official.py`, `evaluate_lerf_ovs_annotation_aware.py`, `evaluate_miou_3dovs.py`, and helpers). See [eval/README.md](../eval/README.md).
 
